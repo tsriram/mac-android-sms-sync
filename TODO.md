@@ -1,0 +1,55 @@
+# Production readiness
+
+Source: implementation review, 2026-10-03. Work through these items in order, one logical change per commit. Include a `worklog.md` entry in every fix commit describing the change, validation, and remaining limitations. Check off an item only when its acceptance criteria are met; record partial completion explicitly.
+
+## P0 — Before distributing to other people
+
+- [ ] 1. Enforce pairing and authorization. Remove remotely readable PINs; persist paired credentials; authenticate SMS, contacts, device information, and WebSocket access; have the Mac send its credential. Reject missing/invalid credentials.
+- [ ] 2. Secure transport and device identity. Use an established secure pairing protocol, encrypted authenticated connections, persistent device identities, Keychain/Keystore-backed credential protection, pairing attempt limits, and revocation. Remove sensitive logging.
+- [ ] 3. Resolve Android distribution and permissions. Target the required Android API, prepare the Google Play cross-device SMS permission declaration if using Play, and remove the incomplete default-SMS-app path. Store approval remains an external release dependency.
+- [ ] 4. Redesign Android background operation. Choose a supported service strategy; handle timeouts, process death, permission revocation, network changes, startup failures, and complete service shutdown. Validate on physical devices.
+- [ ] 5. Make sync resumable and loss-resistant. Stable pagination, durable per-device checkpoints, millisecond timestamps, updates/deletions, equal-timestamp handling, reconciliation, and interrupted-sync recovery.
+- [ ] 6. Make persistence correct. Device-scoped message identities, uniqueness constraints, transactional upserts, propagated save errors, schema migration, and recovery from store failures.
+- [ ] 7. Own and cancel sync work. Serialize sync attempts and writes; cancel obsolete work on disconnect/unpair/clear; prevent cleared history from being restored by stale tasks.
+
+## P1 — Dependable everyday use
+
+- [ ] 8. Truthful connection and sync states. Confirm connection before showing success, distinguish pairing/offline/recovery, surface failures, and persist accurate sync information.
+- [ ] 9. Discovery and reconnection. Trusted device selection, disappearance and address changes, IPv6/manual-address validation, sleep/wake recovery, bounded backoff, and useful network troubleshooting.
+- [ ] 10. Threading and resource ownership. Move Android queries/networking off the UI thread, synchronize WebSocket membership, bound slow-client queues, and enforce Swift actor/Core Data context ownership.
+- [ ] 11. Large-history performance. Incremental imports, indexed queries, conversation summaries, paginated/lazy thread rendering, and usable recent messages during historical sync.
+- [ ] 12. Network protocol hardening. HTTP status handling, deadlines, cancellation, bounded pagination, method/input validation, permission errors, safe URLs, and protocol compatibility.
+- [ ] 13. Contacts and deletion. Region-aware phone identities, per-device contact refresh/deletion, complete cache clearing, credential revocation, and explicit history-retention controls.
+
+## P1 — Finished user experience
+
+- [ ] 14. Guided onboarding. Explain scope, stage required/optional permissions, handle denials, select/verify a phone, show initial progress, and keep offline history accessible.
+- [ ] 15. Unified pairing UX. Shared cancellation and state, device names, PIN expiry/regeneration, progress, actionable errors, and success confirmation.
+- [ ] 16. Correct conversation behavior. Stable group IDs, correct day boundaries, local read state, scroll preservation, and sensible new-message following.
+- [ ] 17. Message interactions and OTPs. Fix OTP capture groups; add text selection, copying, links, keyboard actions, and full-history search with navigation to results.
+- [ ] 18. Mac lifecycle and settings. Reliable window reopening, connected Settings scene, launch-at-login, paired-device management, pause/resume, notification/privacy controls, and useful menu-bar access.
+- [ ] 19. Accessibility and visual consistency. Dark mode, typography/spacing, keyboard focus, screen-reader labels, contrast, large text, localized strings/dates, and distinct empty/error states. Validate VoiceOver/TalkBack on running apps.
+- [ ] 20. Clear messaging scope. Consistently describe read-only SMS and OTP support; do not imply sending, MMS attachments, or RCS. Track any scope expansion separately.
+
+## P2 — Release infrastructure
+
+- [ ] 21. Release packaging and updates. Optimized builds, supported Mac architectures/OS versions, app assets, Developer ID signing, hardened runtime, notarization, installer/update path, Android signing, and reproducible builds. Signing identities and store accounts are external dependencies.
+- [ ] 22. Validation and support. Automated regression coverage/CI, private diagnostics, upgrade and recovery checks, privacy/data disclosures, support materials, dependency notices, and current documentation.
+
+## Public release acceptance checks
+
+- [ ] Unpaired and revoked devices cannot access messages, contacts, or live events.
+- [ ] Pairing and subsequent traffic resist interception and device impersonation.
+- [ ] Large histories sync correctly while messages arrive, change, and are deleted.
+- [ ] Sync recovers after an overnight disconnection, sleep, and network changes.
+- [ ] Clearing local data remains complete after in-flight work settles.
+- [ ] Background operation and battery use are acceptable on supported physical Android devices.
+- [ ] An unfamiliar user can install, pair, and read messages without assistance.
+- [ ] Signed release artifacts install, update, and recover on supported OS versions.
+
+## Platform references
+
+- [Google Play SMS permissions](https://support.google.com/googleplay/android-developer/answer/10208820)
+- [Google Play target API requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
+- [Android foreground service timeouts](https://developer.android.com/develop/background-work/services/fgs/timeout)
+- [Apple distribution guidance](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases)
