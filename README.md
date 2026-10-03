@@ -81,6 +81,31 @@ mac-android-sms-sync/
 - End-to-end: Android ↔ Mac direct connection
 - No analytics, no tracking
 
+## Development security status
+
+Messages, contacts, device information, and WebSocket connections require a paired credential. Generate the PIN inside the Android app; it expires after two minutes and locks after five failed attempts. The phone stores credential hashes and never serves the PIN over the network.
+
+Update both apps together and pair again when upgrading from the original prototype: its tokens were never registered by the phone. The Mac prompts for a new pairing when the phone rejects its credential.
+
+Transport still uses HTTP/WebSocket without encryption, and the Mac credential is currently stored in UserDefaults. Encrypted transport, verified device identities, secure credential storage, and revocation are the next security milestone in `TODO.md`. The current development build is not ready for public distribution.
+
+## Authorization regression checks
+
+With the Android SDK and a compatible JDK configured:
+
+```sh
+cd android
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+With Apple's Command Line Tools installed (the focused Mac checks do not require XCTest):
+
+```sh
+cd mac
+bash test-auth.sh
+swift build
+```
+
 ## License
 
 Private — personal use only.

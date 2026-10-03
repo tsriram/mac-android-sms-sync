@@ -11,16 +11,18 @@ class WebSocketManager: ObservableObject {
     private var reconnectTimer: DispatchSourceTimer?
     private var pingTimer: DispatchSourceTimer?
     private var hasConnectedOnce = false
+    private var deviceToken: String?
 
     private(set) var host: String?
     private(set) var port: Int?
 
-    func connect(host: String, port: Int,
+    func connect(host: String, port: Int, deviceToken: String,
                  onMessage: @escaping (SMSSyncClient.SMSMessageJSON) -> Void,
                  onReconnected: (() -> Void)? = nil) {
         disconnectInternal()
         onMessageReceived = onMessage
         self.onReconnected = onReconnected
+        self.deviceToken = deviceToken
         self.host = host
         self.port = port
         hasConnectedOnce = false
@@ -28,9 +30,12 @@ class WebSocketManager: ObservableObject {
     }
 
     private func openSocket(host: String, port: Int) {
-        let url = URL(string: "ws://\(host):\(port)/ws")!
+        guard let deviceToken, !deviceToken.isEmpty,
+              let url = URL(string: "ws://\(host):\(port)/ws") else { return }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
         session = URLSession(configuration: .default)
-        webSocketTask = session?.webSocketTask(with: url)
+        webSocketTask = session?.webSocketTask(with: request)
         webSocketTask?.resume()
         isConnected = true
         listenForMessages()
@@ -43,6 +48,7 @@ class WebSocketManager: ObservableObject {
 
     func disconnect() {
         disconnectInternal()
+        deviceToken = nil
         host = nil
         port = nil
     }

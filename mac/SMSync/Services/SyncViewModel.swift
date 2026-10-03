@@ -44,6 +44,7 @@ class SyncViewModel: ObservableObject {
 
     init() {
         pairingManager.checkPairingStatus()
+        syncClient.setDeviceToken(pairingManager.deviceToken)
 
         discovery.$discoveredDevice
             .compactMap { $0 }
@@ -114,22 +115,10 @@ class SyncViewModel: ObservableObject {
     }
 
     func startPairing() {
-        guard let device = currentDevice else { return }
+        guard currentDevice != nil else { return }
         connectionState = .pairing
-
-        Task {
-            do {
-                let _ = try await syncClient.fetchDeviceInfo()
-                await MainActor.run {
-                    self.pairingError = nil
-                    self.showPairingSheet = true
-                }
-            } catch {
-                await MainActor.run {
-                    self.pairingError = "Could not reach phone: \(error.localizedDescription)"
-                }
-            }
-        }
+        pairingError = nil
+        showPairingSheet = true
     }
 
     func cancelPairing() {
@@ -145,12 +134,14 @@ class SyncViewModel: ObservableObject {
         Task {
             do {
                 let response = try await syncClient.initPairing(pin: pin)
-                if response.paired {
+                if response.paired, let token = response.deviceToken,
+                   token.count == 64, token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) {
                     await MainActor.run {
                         self.pairingManager.completePairing(
-                            deviceToken: response.deviceToken ?? "temp",
+                            deviceToken: token,
                             deviceName: self.deviceName ?? "Unknown Device"
                         )
+                        self.syncClient.setDeviceToken(token)
                         self.connectAndSync()
                     }
                 } else {
@@ -203,6 +194,8 @@ class SyncViewModel: ObservableObject {
                 connectWebSocket(host: device.hostName, port: device.port)
                 startReconnectPoll()
                 await fetchContactsIfNeeded()
+            } catch SMSSyncClient.SyncError.unauthorized {
+                await MainActor.run { self.requirePairing() }
             } catch {
                 await MainActor.run {
                     self.connectionState = .error("Sync failed: \(error.localizedDescription)")
@@ -237,7 +230,11 @@ class SyncViewModel: ObservableObject {
     }
 
     private func connectWebSocket(host: String, port: Int) {
-        webSocketManager.connect(host: host, port: port, onMessage: { [weak self] message in
+        guard let token = pairingManager.deviceToken else {
+            requirePairing()
+            return
+        }
+        webSocketManager.connect(host: host, port: port, deviceToken: token, onMessage: { [weak self] message in
             let database = self?.database
             Task {
                 await database?.insertMessages([message])
@@ -304,6 +301,8 @@ class SyncViewModel: ObservableObject {
                     self.messagesSynced = self.database.latestMessageCount()
                 }
             }
+        } catch SMSSyncClient.SyncError.unauthorized {
+            await MainActor.run { self.requirePairing() }
         } catch {
             print("Poll failed: \(error.localizedDescription)")
         }
@@ -332,8 +331,20 @@ class SyncViewModel: ObservableObject {
         SMSDatabase.shared.refreshConversations()
     }
 
+    private func requirePairing() {
+        retryWorkItem?.cancel()
+        retryWorkItem = nil
+        webSocketManager.disconnect()
+        stopReconnectPoll()
+        pairingManager.unpair()
+        syncClient.setDeviceToken(nil)
+        startPairing()
+        pairingError = "This Mac is no longer authorized. Show a new PIN on your phone and pair again."
+    }
+
     func unpair() {
         pairingManager.unpair()
+        syncClient.setDeviceToken(nil)
         disconnect()
     }
 }

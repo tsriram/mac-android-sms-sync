@@ -274,7 +274,12 @@ class MainActivity : AppCompatActivity() {
             val prefs: SharedPreferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
             AuthManager(prefs).also { authManager = it }
         }
-        val pin = manager.getActivePin() ?: manager.generatePin()
+        val pin = try {
+            manager.getActivePin() ?: manager.generatePin()
+        } catch (e: java.io.IOException) {
+            Toast.makeText(this, "Could not save pairing information. Try again.", Toast.LENGTH_LONG).show()
+            return
+        }
         tvPin.text = pin
         cardPin.visibility = android.view.View.VISIBLE
         tvPinHint.text = "Open SMSync on your Mac and enter this PIN to pair."

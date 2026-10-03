@@ -1,95 +1,78 @@
 package com.smsync
 
 import android.content.SharedPreferences
-import android.util.Log
+import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Locale
 
 class AuthManager(private val prefs: SharedPreferences) {
-
     companion object {
-        private const val TAG = "AuthManager"
-        private const val PREF_PAIRED_DEVICES = "paired_devices"
+        private const val PREF_TOKEN_HASHES = "paired_token_hashes_v1"
         private const val PREF_CURRENT_PIN = "current_pin"
         private const val PREF_PIN_EXPIRY = "pin_expiry"
-        private const val PIN_EXPIRY_MS = 120_000L // 2 minutes
+        private const val PREF_PIN_ATTEMPTS = "pin_attempts"
+        private const val PIN_EXPIRY_MS = 120_000L
+        private const val MAX_PIN_ATTEMPTS = 5
+        private val lock = Any()
+        private val TOKEN_PATTERN = Regex("[0-9a-f]{64}")
     }
 
     private val secureRandom = SecureRandom()
 
-    fun generatePin(): String {
-        val pin = String.format("%06d", secureRandom.nextInt(999999))
-        prefs.edit()
+    fun generatePin(): String = synchronized(lock) {
+        val pin = String.format(Locale.US, "%06d", secureRandom.nextInt(1_000_000))
+        persist(prefs.edit()
             .putString(PREF_CURRENT_PIN, pin)
             .putLong(PREF_PIN_EXPIRY, System.currentTimeMillis() + PIN_EXPIRY_MS)
-            .apply()
-        Log.d(TAG, "Generated PIN: $pin")
-        return pin
+            .putInt(PREF_PIN_ATTEMPTS, 0))
+        return@synchronized pin
     }
 
-    fun getActivePin(): String? {
-        val pin = prefs.getString(PREF_CURRENT_PIN, null) ?: return null
-        val expiry = prefs.getLong(PREF_PIN_EXPIRY, 0)
-        if (System.currentTimeMillis() > expiry) {
-            return null
-        }
-        return pin
+    fun getActivePin(): String? = synchronized(lock) {
+        if (System.currentTimeMillis() >= prefs.getLong(PREF_PIN_EXPIRY, 0) ||
+            prefs.getInt(PREF_PIN_ATTEMPTS, 0) >= MAX_PIN_ATTEMPTS) return@synchronized null
+        return@synchronized prefs.getString(PREF_CURRENT_PIN, null)
     }
 
-    fun validatePin(pin: String): Boolean {
-        val storedPin = prefs.getString(PREF_CURRENT_PIN, null) ?: return false
-        val expiry = prefs.getLong(PREF_PIN_EXPIRY, 0)
-
-        if (System.currentTimeMillis() > expiry) {
-            Log.d(TAG, "PIN expired")
-            prefs.edit().remove(PREF_CURRENT_PIN).remove(PREF_PIN_EXPIRY).apply()
-            return false
+    // Consuming a PIN and registering its credential must be one atomic operation.
+    // Only hashes are stored on the phone; legacy unregistered tokens are rejected.
+    fun pair(pin: String): String? = synchronized(lock) {
+        val storedPin = getActivePin() ?: return@synchronized null
+        val attempts = prefs.getInt(PREF_PIN_ATTEMPTS, 0) + 1
+        if (!MessageDigest.isEqual(storedPin.toByteArray(Charsets.UTF_8), pin.toByteArray(Charsets.UTF_8))) {
+            persist(prefs.edit().putInt(PREF_PIN_ATTEMPTS, attempts))
+            return@synchronized null
         }
 
-        if (storedPin == pin) {
-            Log.d(TAG, "PIN validated")
-            prefs.edit().remove(PREF_CURRENT_PIN).remove(PREF_PIN_EXPIRY).apply()
-            return true
+        val bytes = ByteArray(32).also { secureRandom.nextBytes(it) }
+        val token = bytes.joinToString("") { "%02x".format(it) }
+        val hashes = prefs.getStringSet(PREF_TOKEN_HASHES, emptySet())!!.toMutableSet()
+        hashes.add(hash(token))
+        persist(prefs.edit()
+            .putStringSet(PREF_TOKEN_HASHES, hashes)
+            .remove(PREF_CURRENT_PIN)
+            .remove(PREF_PIN_EXPIRY)
+            .remove(PREF_PIN_ATTEMPTS))
+        return@synchronized token
+    }
+
+    fun isAuthorized(header: String?): Boolean = synchronized(lock) {
+        val parts = header?.split(' ') ?: return@synchronized false
+        if (parts.size != 2 || !parts[0].equals("Bearer", ignoreCase = true)) return@synchronized false
+        val token = parts[1]
+        if (!TOKEN_PATTERN.matches(token)) return@synchronized false
+        val candidate = hash(token).toByteArray(Charsets.UTF_8)
+        return@synchronized prefs.getStringSet(PREF_TOKEN_HASHES, emptySet())!!.any {
+            MessageDigest.isEqual(it.toByteArray(Charsets.UTF_8), candidate)
         }
-
-        Log.d(TAG, "Invalid PIN")
-        return false
     }
 
-    fun generateDeviceToken(): String {
-        val bytes = ByteArray(32)
-        secureRandom.nextBytes(bytes)
-        return bytes.joinToString("") { "%02x".format(it) }
-    }
+    private fun hash(token: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(token.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 
-    fun addPairedDevice(deviceId: String) {
-        val devices = getPairedDevices().toMutableSet()
-        devices.add(deviceId)
-        prefs.edit().putStringSet(PREF_PAIRED_DEVICES, devices).apply()
-        Log.d(TAG, "Added paired device: $deviceId")
-    }
-
-    fun removePairedDevice(deviceId: String) {
-        val devices = getPairedDevices().toMutableSet()
-        devices.remove(deviceId)
-        prefs.edit().putStringSet(PREF_PAIRED_DEVICES, devices).apply()
-        Log.d(TAG, "Removed paired device: $deviceId")
-    }
-
-    fun getPairedDevices(): Set<String> {
-        return prefs.getStringSet(PREF_PAIRED_DEVICES, emptySet()) ?: emptySet()
-    }
-
-    fun isDevicePaired(deviceId: String): Boolean {
-        return getPairedDevices().contains(deviceId)
-    }
-
-    fun hasPairedDevices(): Boolean {
-        return getPairedDevices().isNotEmpty()
-    }
-
-    fun clearAll() {
-        prefs.edit().clear().apply()
-        Log.d(TAG, "All auth data cleared")
+    private fun persist(editor: SharedPreferences.Editor) {
+        if (!editor.commit()) throw IOException("Could not save pairing credentials")
     }
 }

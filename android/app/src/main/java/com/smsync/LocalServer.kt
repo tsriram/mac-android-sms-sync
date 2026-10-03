@@ -19,20 +19,45 @@ class LocalServer(
 ) : NanoWSD(8484) {
 
     private val wsClients = mutableSetOf<SmsWebSocket>()
-    private val handler = Handler(Looper.getMainLooper())
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
 
     override fun serve(session: IHTTPSession): NanoHTTPD.Response {
         val uri = session.uri
         val params = session.parms
 
-        return when {
-            uri == "/api/info" -> handleInfo()
-            uri == "/api/pair/init" -> handlePairInit()
-            uri == "/api/pair" -> handlePair(params)
-            uri == "/api/sms" -> handleSms(params)
-            uri == "/api/contacts" -> handleContacts()
-            uri == "/ws" -> super.serve(session)
-            else -> newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
+        if (uri == "/api/pair") {
+            if (session.method != Method.POST) {
+                return jsonResponse(JSONObject().put("error", "Use POST to pair"), Response.Status.METHOD_NOT_ALLOWED)
+            }
+            // PINs belong in the request body, never a URL or discovery response.
+            if (session.headers["content-type"]?.substringBefore(';')?.trim() != "application/x-www-form-urlencoded") {
+                return jsonResponse(JSONObject().put("error", "Expected form data"), Response.Status.BAD_REQUEST)
+            }
+            return try {
+                session.parseBody(mutableMapOf())
+                handlePair(session.parms)
+            } catch (e: IOException) {
+                jsonResponse(JSONObject().put("error", "Could not complete pairing"), Response.Status.INTERNAL_ERROR)
+            } catch (e: ResponseException) {
+                jsonResponse(JSONObject().put("error", "Invalid pairing request"), Response.Status.BAD_REQUEST)
+            }
+        }
+
+        if (uri !in setOf("/api/info", "/api/sms", "/api/contacts", "/ws")) {
+            return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
+        }
+        if (!authManager.isAuthorized(session.headers["authorization"])) {
+            return jsonResponse(JSONObject().put("error", "Pair this Mac with the phone to continue"), Response.Status.UNAUTHORIZED)
+                .also { it.addHeader("WWW-Authenticate", "Bearer") }
+        }
+        if (session.method != Method.GET) {
+            return jsonResponse(JSONObject().put("error", "Use GET"), Response.Status.METHOD_NOT_ALLOWED)
+        }
+        return when (uri) {
+            "/api/info" -> handleInfo()
+            "/api/sms" -> handleSms(params)
+            "/api/contacts" -> handleContacts()
+            else -> super.serve(session) // Authenticate before the WebSocket upgrade.
         }
     }
 
@@ -50,23 +75,14 @@ class LocalServer(
         return jsonResponse(json)
     }
 
-    private fun handlePairInit(): NanoHTTPD.Response {
-        val pin = authManager.getActivePin() ?: authManager.generatePin()
-        val json = JSONObject().apply {
-            put("pin", pin)
-            put("expiresIn", 120)
-        }
-        return jsonResponse(json)
-    }
-
     private fun handlePair(params: Map<String, String>): NanoHTTPD.Response {
         val pin = params["pin"] ?: return jsonResponse(
             JSONObject().apply { put("paired", false); put("error", "Missing pin") },
             Response.Status.BAD_REQUEST
         )
 
-        if (authManager.validatePin(pin)) {
-            val deviceToken = authManager.generateDeviceToken()
+        val deviceToken = authManager.pair(pin)
+        if (deviceToken != null) {
             val json = JSONObject().apply {
                 put("paired", true)
                 put("deviceToken", deviceToken)
@@ -129,6 +145,7 @@ class LocalServer(
 
     private fun jsonResponse(json: JSONObject, status: Response.Status = Response.Status.OK): NanoHTTPD.Response {
         return newFixedLengthResponse(status, "application/json", json.toString())
+            .also { it.addHeader("Cache-Control", "no-store") }
     }
 
     fun broadcastMessage(message: SmsMessage) {

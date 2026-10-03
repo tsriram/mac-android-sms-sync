@@ -14,6 +14,10 @@ class PairingManager: ObservableObject {
         static let devicePort = "pairing.devicePort"
     }
 
+    var deviceToken: String? {
+        defaults.string(forKey: Keys.deviceToken)
+    }
+
     var lastKnownHost: String? {
         defaults.string(forKey: Keys.deviceHost)
     }

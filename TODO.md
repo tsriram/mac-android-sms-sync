@@ -4,7 +4,7 @@ Source: implementation review, 2026-10-03. Work through these items in order, on
 
 ## P0 — Before distributing to other people
 
-- [ ] 1. Enforce pairing and authorization. Remove remotely readable PINs; persist paired credentials; authenticate SMS, contacts, device information, and WebSocket access; have the Mac send its credential. Reject missing/invalid credentials.
+- [x] 1. Enforce pairing and authorization. Remove remotely readable PINs; persist paired credentials; authenticate SMS, contacts, device information, and WebSocket access; have the Mac send its credential. Reject missing/invalid credentials. Implemented with 11 Android and 5 Mac regression checks; physical-device validation remains in the release checklist.
 - [ ] 2. Secure transport and device identity. Use an established secure pairing protocol, encrypted authenticated connections, persistent device identities, Keychain/Keystore-backed credential protection, pairing attempt limits, and revocation. Remove sensitive logging.
 - [ ] 3. Resolve Android distribution and permissions. Target the required Android API, prepare the Google Play cross-device SMS permission declaration if using Play, and remove the incomplete default-SMS-app path. Store approval remains an external release dependency.
 - [ ] 4. Redesign Android background operation. Choose a supported service strategy; handle timeouts, process death, permission revocation, network changes, startup failures, and complete service shutdown. Validate on physical devices.
