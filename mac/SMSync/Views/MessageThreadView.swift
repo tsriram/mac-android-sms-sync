@@ -266,7 +266,7 @@ struct MessageGroupView: View {
     var body: some View {
         VStack(alignment: group.isOutgoing ? .trailing : .leading, spacing: 2) {
             ForEach(Array(group.messages.enumerated()), id: \.element.id) { index, message in
-                bubble(for: message, at: index)
+                MessageBubbleRow(message: message, isOutgoing: group.isOutgoing, index: index, count: group.messages.count)
             }
 
             Text(group.date, style: .time)
@@ -277,14 +277,34 @@ struct MessageGroupView: View {
         }
         .frame(maxWidth: .infinity, alignment: group.isOutgoing ? .trailing : .leading)
     }
+}
 
-    private func bubble(for message: SMSMessage, at index: Int) -> some View {
-        let isLast = index == group.messages.count - 1
-        let isFirst = index == 0
+struct MessageBubbleRow: View {
+    let message: SMSMessage
+    let isOutgoing: Bool
+    let index: Int
+    let count: Int
 
-        return HStack {
-            if group.isOutgoing { Spacer(minLength: 64) }
+    private var otp: String? {
+        OTPDetector.otp(from: message.body)
+    }
 
+    private var isLast: Bool { index == count - 1 }
+    private var isFirst: Bool { index == 0 }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if isOutgoing { Spacer(minLength: 64) }
+
+            bubble
+
+            if !isOutgoing { Spacer(minLength: 64) }
+        }
+        .padding(.vertical, 9)
+    }
+
+    private var bubble: some View {
+        VStack(alignment: .trailing, spacing: 5) {
             Text(message.body)
                 .font(.system(size: 13))
                 .padding(.horizontal, 12)
@@ -294,20 +314,23 @@ struct MessageGroupView: View {
                         .fill(bubbleColor)
                         .mask(bubbleShape(isFirst: isFirst, isLast: isLast))
                 )
-                .foregroundColor(group.isOutgoing ? .white : .primary)
+                .foregroundColor(isOutgoing ? .white : .primary)
 
-            if !group.isOutgoing { Spacer(minLength: 64) }
+            if let otp {
+                CopyOTPButton(otp: otp)
+                    .offset(x: 2, y: 0)
+            }
         }
     }
 
     private var bubbleColor: Color {
-        group.isOutgoing ? .blue : Color(nsColor: .controlBackgroundColor)
+        isOutgoing ? .blue : Color(nsColor: .controlBackgroundColor)
     }
 
     private func bubbleShape(isFirst: Bool, isLast: Bool) -> some View {
         let tailRadius: CGFloat = 5
         let mainRadius: CGFloat = 16
-        let side: Edge = group.isOutgoing ? .trailing : .leading
+        let side: Edge = isOutgoing ? .trailing : .leading
 
         return UnevenRoundedRectangle(
             topLeadingRadius: side == .leading && isFirst ? tailRadius : mainRadius,
@@ -316,5 +339,52 @@ struct MessageGroupView: View {
             topTrailingRadius: side == .trailing && isFirst ? tailRadius : mainRadius,
             style: .continuous
         )
+    }
+}
+
+struct CopyOTPButton: View {
+    let otp: String
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setString(otp, forType: .string)
+            copied = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                if copied { copied = false }
+            }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 9, weight: .bold))
+                Text(copied ? "Copied" : "Copy OTP")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .frame(width: 76)
+            .padding(.vertical, 4)
+            .background(
+                LinearGradient(
+                    colors: copied
+                        ? [Color(red: 0.32, green: 0.75, blue: 0.38),
+                           Color(red: 0.22, green: 0.62, blue: 0.32)]
+                        : [Color(red: 0.33, green: 0.52, blue: 0.95),
+                           Color(red: 0.22, green: 0.38, blue: 0.85)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ),
+                in: Capsule()
+            )
+            .shadow(color: Color.black.opacity(0.18), radius: 2, x: 0, y: 1)
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5)
+            )
+            .frame(height: 20)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.white)
+        .animation(.easeInOut(duration: 0.15), value: copied)
     }
 }
