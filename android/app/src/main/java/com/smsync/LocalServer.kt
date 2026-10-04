@@ -6,7 +6,6 @@ import fi.iki.elonen.NanoHTTPD
 import fi.iki.elonen.NanoWSD
 import org.json.JSONArray
 import org.json.JSONObject
-import com.smsync.models.SmsMessage
 import java.io.IOException
 
 class LocalServer(
@@ -66,7 +65,7 @@ class LocalServer(
             }
         }
 
-        if (uri !in setOf("/api/info", "/api/sms", "/api/contacts", "/api/unpair", "/ws")) {
+        if (uri !in setOf("/api/info", "/api/sync", "/api/sms", "/api/contacts", "/api/unpair", "/ws")) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
         }
         if (!authManager.isAuthorized(session.headers["authorization"])) {
@@ -90,6 +89,7 @@ class LocalServer(
         }
         return when (uri) {
             "/api/info" -> handleInfo()
+            "/api/sync" -> handleSync(params)
             "/api/sms" -> handleSms(params)
             "/api/contacts" -> handleContacts()
             else -> super.serve(session) // Authenticate before the WebSocket upgrade.
@@ -105,7 +105,8 @@ class LocalServer(
             put("deviceName", android.os.Build.MODEL)
             put("totalSMS", smsReader.getTotalCount())
             put("lastMessageTimestamp", smsReader.getLatestTimestamp())
-            put("version", "1.0")
+            put("version", "2.0")
+            put("syncProtocol", 2)
         }
         return jsonResponse(json)
     }
@@ -129,6 +130,31 @@ class LocalServer(
             JSONObject().apply { put("paired", false); put("error", "Invalid pin") },
             Response.Status.UNAUTHORIZED
         )
+    }
+
+    private fun handleSync(params: Map<String, String>): NanoHTTPD.Response {
+        val after = params["after"]?.toLongOrNull()
+        val upper = params["upper"]?.toLongOrNull()
+        val limit = params["limit"]?.toIntOrNull() ?: 200
+        if (after == null || after < 0 || (params.containsKey("upper") && upper == null) ||
+            (upper != null && upper < after) || (upper == null && after != 0L) ||
+            limit !in 1..500 || (params.containsKey("limit") && params["limit"]?.toIntOrNull() == null)) {
+            return jsonResponse(JSONObject().put("error", "Invalid sync cursor"), Response.Status.BAD_REQUEST)
+        }
+        return try {
+            val page = smsReader.syncPage(after, upper, limit)
+            val messages = JSONArray()
+            page.messages.forEach { msg -> messages.put(JSONObject().apply {
+                put("id", msg.id); put("address", msg.address); put("body", msg.body)
+                put("date", msg.date); put("type", msg.type); put("read", msg.read)
+            }) }
+            jsonResponse(JSONObject().apply {
+                put("protocol", 2); put("after", after); put("upper", page.upper)
+                put("next", page.next); put("hasMore", page.hasMore); put("messages", messages)
+            }).also { onSyncPerformed() }
+        } catch (_: IOException) {
+            jsonResponse(JSONObject().put("error", "SMS provider unavailable; retry sync"), Response.Status.SERVICE_UNAVAILABLE)
+        }
     }
 
     private fun handleSms(params: Map<String, String>): NanoHTTPD.Response {
@@ -187,47 +213,25 @@ class LocalServer(
             .also { it.addHeader("Cache-Control", "no-store") }
     }
 
-    fun broadcastMessage(message: SmsMessage) {
+    // Provider changes are invalidations, including edits and deletes. The authenticated
+    // paged API is the only source of truth; socket delivery is never a durable checkpoint.
+    fun broadcastSyncRequired() {
         if (closed || !isAvailable()) return
         try {
-            delivery.execute { if (!closed && isAvailable()) deliverMessage(message) }
+            delivery.execute {
+                for (client in wsClients) {
+                    if (closed || !isAvailable()) return@execute
+                    if (authManager.isAuthorized(client.authorization)) {
+                        try { client.send("{\"event\":\"sync_required\"}") }
+                        catch (_: IOException) { wsClients.remove(client) }
+                    }
+                }
+            }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
-            // A stalled Mac must not block service shutdown or accumulate unbounded messages.
-            // Drop connections so clients reconnect and pull history again.
             delivery.queue.clear()
             asyncRunner.closeAll()
             wsClients.clear()
             handler.post { onClientDisconnected() }
-        }
-    }
-
-    private fun deliverMessage(message: SmsMessage) {
-        val json = JSONObject().apply {
-            put("event", "new_sms")
-            put("data", JSONObject().apply {
-                put("id", message.id)
-                put("address", message.address)
-                put("body", message.body)
-                put("date", message.date)
-                put("type", message.type)
-                put("read", message.read)
-            })
-        }
-        val messageStr = json.toString()
-        for (client in wsClients) {
-            if (closed || !isAvailable()) return
-            try {
-                if (!authManager.isAuthorized(client.authorization)) {
-                    client.close(NanoWSD.WebSocketFrame.CloseCode.PolicyViolation, "Pairing revoked", false)
-                    wsClients.remove(client)
-                } else {
-                    // Bytes admitted before revocation may already be in flight.
-                    client.send(messageStr)
-                }
-            } catch (e: Exception) {
-                wsClients.remove(client)
-                runCatching { client.close(NanoWSD.WebSocketFrame.CloseCode.InternalServerError, "Connection closed", false) }
-            }
         }
     }
 

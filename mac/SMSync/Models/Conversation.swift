@@ -13,13 +13,15 @@ struct Conversation: Identifiable, Hashable {
         hasher.combine(id)
     }
 
+    var isLegacyArchive: Bool { !id.contains(":") }
+
     var lastMessage: SMSMessage? {
         messages.max { $0.date < $1.date }
     }
 
     var lastMessageDate: Date {
         if let last = lastMessage {
-            return Date(timeIntervalSince1970: TimeInterval(last.date / 1000))
+            return Date(timeIntervalSince1970: Double(last.date) / 1000.0)
         }
         return Date.distantPast
     }

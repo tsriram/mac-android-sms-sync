@@ -4,7 +4,7 @@
 
 The user explicitly taps **Start sync** while the Android app is visible. Android 14+ runs a `remoteMessaging` foreground service, matching transfer of texts between devices. Older versions use an untyped foreground service. The notification explains availability and offers **Pause sync**. This service type does not authorize SMS access or imply Google Play approval. [Android service types](https://developer.android.com/develop/background-work/services/fgs/service-types#remote-messaging)
 
-The service promotes itself before TLS setup, provider queries, or discovery. Those operations and resource cleanup run on a serial worker shared across service instances. Live-message writes use a separate bounded queue; a stalled connection cannot occupy the lifecycle worker. Overflow disconnects clients so they can reconnect and request history; durable recovery and message reconciliation remain TODO item 5.
+The service promotes itself before TLS setup, provider queries, or discovery. Those operations and resource cleanup run on a serial worker shared across service instances. Live-message writes use a separate bounded queue; a stalled connection cannot occupy the lifecycle worker. Overflow disconnects clients so they can reconnect and request history; durable page recovery and reconciliation are described in [sync protocol 2](SYNC_PROTOCOL.md).
 
 Sync does not automatically start from permission approval, activity resume, boot, or process recreation. `START_NOT_STICKY` makes restart deliberate after process death, system Stop, force-stop, or reboot. Opening the app shows a paused state; tap Start sync again. There is no wake alarm, battery-optimization exemption request, or permanent high-performance Wi-Fi lock. Android and device manufacturers can still suspend networking. This behavior must be evaluated on real phones before release. [Foreground startup restrictions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)
 
@@ -17,7 +17,7 @@ Sync does not automatically start from permission approval, activity resume, boo
 | Wi-Fi becomes available | Bind TLS and discovery to that Wi-Fi IPv4 address. Local-only Wi-Fi is supported without an internet-validation requirement. |
 | Wi-Fi loss/address change | Invalidate old request admission and callbacks, close old resources, then bind the replacement address. |
 | TLS, port, provider, or discovery initialization fails | Clean up partially created resources and stop the service with an actionable retry message. |
-| SMS access removed | Guard requests with permission/AppOps checks; catch provider denial; stop on observer failure or the periodic permission check. Android may kill the process itself during revocation. |
+| SMS access removed | Guard requests with permission/AppOps checks; catch provider denial; stop on provider denial or the periodic permission check. Android may kill the process itself during revocation. |
 | Contacts denied | Return an empty contacts list; SMS access remains independent. Android can still stop the process when permissions change. |
 | Pause/revoke all pairings | Stop foreground operation and invalidate further request admission. Unregister callbacks/observer, close server sockets and discovery, release multicast lock. Revocation also removes credentials without launching a new service. |
 | Android timeout callback | Request service termination immediately and enqueue cleanup; never wait for network I/O on the main thread. No normal data-sync timeout is expected for remoteMessaging. |

@@ -33,7 +33,9 @@ class SyncViewModel: ObservableObject {
 
     private var currentDevice: BonjourDiscovery.DiscoveredDevice?
     private var pollTimer: Timer?
-    private var isPolling = false
+    private var syncTask: Task<Void, Never>?
+    private var socketRevision: UUID?
+    private var writeSession = SMSDatabase.SyncSession()
     private var retryWorkItem: DispatchWorkItem?
     private var connectionRevision = UUID()
     @Published var isPairingInProgress = false
@@ -89,6 +91,7 @@ class SyncViewModel: ObservableObject {
 
     private func connectToDevice(_ device: BonjourDiscovery.DiscoveredDevice) {
         guard !isRevokingAccess else { return }
+        disconnectSyncWork()
         connectionRevision = UUID()
         currentDevice = device
         syncClient.configureSecurity(fingerprint: pairingManager.fingerprint, deviceToken: pairingManager.deviceToken)
@@ -125,6 +128,7 @@ class SyncViewModel: ObservableObject {
 
     func startPairing() {
         guard currentDevice != nil else { return }
+        disconnectSyncWork()
         connectionRevision = UUID()
         isPairingInProgress = false
         connectionState = .pairing
@@ -133,6 +137,7 @@ class SyncViewModel: ObservableObject {
     }
 
     func cancelPairing() {
+        disconnectSyncWork()
         connectionRevision = UUID()
         isPairingInProgress = false
         showPairingSheet = false
@@ -193,54 +198,60 @@ class SyncViewModel: ObservableObject {
     }
 
     func connectAndSync() {
-        guard !isRevokingAccess, pairingManager.isPaired else { return }
-        guard let device = currentDevice else { return }
-        connectionState = .syncing
+        guard !isRevokingAccess, pairingManager.isPaired, syncTask == nil,
+              let device = currentDevice, let identity = pairingManager.fingerprint else { return }
         let revision = connectionRevision
-
-        Task {
+        if !isConnected { connectionState = .syncing }
+        if pollTimer == nil { startReconnectPoll() }
+        let writer = writeSession
+        syncTask = Task {
+            defer { if connectionRevision == revision { syncTask = nil } }
             do {
                 let info = try await syncClient.fetchDeviceInfo()
-                guard self.connectionRevision == revision else { return }
-                await MainActor.run {
-                    self.deviceName = info.deviceName
+                try Task.checkCancellation()
+                guard connectionRevision == revision else { return }
+                guard info.syncProtocol == 2 else { throw SMSSyncClient.SyncError.incompatibleProtocol }
+                deviceName = info.deviceName
+                if socketRevision != revision {
+                    connectWebSocket(host: device.hostName, port: device.port)
+                    socketRevision = revision
                 }
-
-                var allMessages: [SMSSyncClient.SMSMessageJSON] = []
-                var offset = 0
-                let limit = 500
-                var hasMore = true
-
-                while hasMore {
-                    let response = try await syncClient.fetchAllSMS(offset: offset, limit: limit)
-                    guard self.connectionRevision == revision else { return }
-                    allMessages.append(contentsOf: response.messages)
-                    hasMore = response.hasMore
-                    offset += limit
+                let checkpoint = try await database.checkpoint(for: identity)
+                var after = checkpoint?.after ?? 0
+                var upper = checkpoint?.upper
+                while true {
+                    try Task.checkCancellation()
+                    guard connectionRevision == revision else { return }
+                    let page = try await syncClient.fetchSyncPage(after: after, upper: upper)
+                    try Task.checkCancellation()
+                    guard connectionRevision == revision else { return }
+                    try await database.applySyncPage(page, deviceID: identity, session: writer)
+                    guard connectionRevision == revision else { return }
+                    messagesSynced = database.latestMessageCount(deviceID: identity)
+                    if !page.hasMore { break }
+                    after = page.next
+                    upper = page.upper
                 }
-
-                guard self.connectionRevision == revision else { return }
-                let count = allMessages.count
-                await database.insertMessages(allMessages)
-                guard self.connectionRevision == revision else { return }
-
-                await MainActor.run {
-                    self.messagesSynced = count
-                    self.lastSyncDate = Date()
-                    self.connectionState = .connected
-                    self.pairingManager.saveLastKnown(host: device.hostName, port: device.port)
-                }
-                connectWebSocket(host: device.hostName, port: device.port)
-                startReconnectPoll()
+                try Task.checkCancellation()
+                guard connectionRevision == revision else { return }
+                retryWorkItem?.cancel()
+                retryWorkItem = nil
+                lastSyncDate = Date()
+                connectionState = .connected
+                pairingManager.saveLastKnown(host: device.hostName, port: device.port)
                 await fetchContactsIfNeeded()
+            } catch is CancellationError {
+                // A committed page keeps its checkpoint; an unfinished page is retried.
             } catch SMSSyncClient.SyncError.unauthorized {
-                await MainActor.run { if self.connectionRevision == revision { self.requirePairing() } }
+                if connectionRevision == revision { requirePairing() }
+            } catch SMSSyncClient.SyncError.incompatibleProtocol {
+                guard connectionRevision == revision else { return }
+                stopReconnectPoll()
+                connectionState = .error(SMSSyncClient.SyncError.incompatibleProtocol.localizedDescription)
             } catch {
-                guard self.connectionRevision == revision else { return }
-                await MainActor.run {
-                    self.connectionState = .error("Sync failed: \(error.localizedDescription)")
-                }
-                self.scheduleReconnectRetry()
+                guard connectionRevision == revision else { return }
+                connectionState = .error("Sync interrupted: \(error.localizedDescription) Saved progress will resume.")
+                scheduleReconnectRetry()
             }
         }
     }
@@ -275,37 +286,25 @@ class SyncViewModel: ObservableObject {
             return
         }
         let revision = connectionRevision
-        webSocketManager.connect(host: host, port: port, deviceToken: token, fingerprint: fingerprint, onMessage: { [weak self] message in
-            Task {
+        webSocketManager.connect(host: host, port: port, deviceToken: token, fingerprint: fingerprint,
+            onMessage: { [weak self] _ in
                 guard let self, self.connectionRevision == revision else { return }
-                await self.database.insertMessages([message])
-                await MainActor.run {
-                    if self.connectionRevision == revision { self.messagesSynced += 1 }
-                }
-            }
-        }, onReconnected: { [weak self] in
-            guard let self, self.connectionRevision == revision else { return }
-            Task {
-                let since = self.database.latestMessageDate()
-                do {
-                    let response = try await self.syncClient.fetchSMSSince(timestamp: since)
-                    guard self.connectionRevision == revision, !response.messages.isEmpty else { return }
-                    await self.database.insertMessages(response.messages)
-                    await MainActor.run {
-                        self.messagesSynced += response.messages.count
-                    }
-                } catch {
-                    print("Reconnect catch-up failed: \(error.localizedDescription)")
-                }
-            }
-        })
+                // Legacy events are hints too. Only reconciled pages write history.
+                self.connectAndSync()
+            }, onReconnected: { [weak self] in
+                guard let self, self.connectionRevision == revision else { return }
+                self.connectAndSync()
+            }, onSyncRequired: { [weak self] in
+                guard let self, self.connectionRevision == revision else { return }
+                self.connectAndSync()
+            })
     }
 
     private func startReconnectPoll() {
         stopReconnectPoll()
         let timer = Timer(timeInterval: 10, repeats: true) { [weak self] _ in
             guard let self else { return }
-            Task { await self.pollForNewMessages() }
+            Task { @MainActor in self.connectAndSync() }
         }
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
@@ -314,44 +313,20 @@ class SyncViewModel: ObservableObject {
     private func stopReconnectPoll() {
         pollTimer?.invalidate()
         pollTimer = nil
-        isPolling = false
     }
 
-    private func pollForNewMessages() async {
-        guard !isPolling, currentDevice != nil else { return }
-        isPolling = true
-        let revision = connectionRevision
-        defer { if connectionRevision == revision { isPolling = false } }
-
-        let since = database.latestMessageDate()
-        do {
-            let response = try await syncClient.fetchSMSSince(timestamp: since)
-            guard self.connectionRevision == revision else { return }
-            await MainActor.run {
-                self.lastSyncDate = Date()
-                // A successful poll proves the link is alive — reflect that.
-                if case .connected = self.connectionState {
-                    // already connected
-                } else if case .syncing = self.connectionState {
-                    // mid-sync, leave it alone
-                } else {
-                    self.connectionState = .connected
-                }
-            }
-            if !response.messages.isEmpty {
-                await database.insertMessages(response.messages)
-                await MainActor.run {
-                    self.messagesSynced = self.database.latestMessageCount()
-                }
-            }
-        } catch SMSSyncClient.SyncError.unauthorized {
-            await MainActor.run { if self.connectionRevision == revision { self.requirePairing() } }
-        } catch {
-            print("Poll failed: \(error.localizedDescription)")
-        }
+    private func disconnectSyncWork() {
+        writeSession.invalidate()
+        writeSession = SMSDatabase.SyncSession()
+        syncTask?.cancel()
+        syncTask = nil
+        socketRevision = nil
+        webSocketManager.disconnect()
+        stopReconnectPoll()
     }
 
     func disconnect() {
+        disconnectSyncWork()
         connectionRevision = UUID()
         syncClient.cancel()
         isPairingInProgress = false
@@ -365,19 +340,13 @@ class SyncViewModel: ObservableObject {
     }
 
     func resetAfterCacheClear() {
-        retryWorkItem?.cancel()
-        retryWorkItem = nil
+        disconnect()
         messagesSynced = 0
         lastSyncDate = nil
-        connectionState = .disconnected
-        currentDevice = nil
-        webSocketManager.disconnect()
-        stopReconnectPoll()
-        discovery.stopDiscovery()
-        SMSDatabase.shared.refreshConversations()
     }
 
     private func requirePairing() {
+        disconnectSyncWork()
         connectionRevision = UUID()
         retryWorkItem?.cancel()
         retryWorkItem = nil

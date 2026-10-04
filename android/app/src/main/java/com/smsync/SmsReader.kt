@@ -7,6 +7,38 @@ import com.smsync.models.SmsMessage
 
 class SmsReader(private val contentResolver: ContentResolver) {
 
+    data class SyncPage(val messages: List<SmsMessage>, val upper: Long, val next: Long, val hasMore: Boolean)
+
+    // Each successful page is authoritative for (after, next]. The upper bound
+    // freezes pagination membership; mutations behind the cursor are reconciled next pass.
+    fun syncPage(after: Long, upper: Long?, limit: Int): SyncPage {
+        val boundary = upper ?: contentResolver.query(Telephony.Sms.CONTENT_URI,
+            arrayOf(Telephony.Sms._ID), null, null, "${Telephony.Sms._ID} DESC")
+            ?.use { if (it.moveToFirst()) it.getLong(0) else 0L }
+            ?: throw java.io.IOException("SMS provider unavailable")
+        require(after >= 0 && boundary >= after && limit in 1..500)
+        val messages = mutableListOf<SmsMessage>()
+        val projection = arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY,
+            Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.READ)
+        val cursor = contentResolver.query(Telephony.Sms.CONTENT_URI, projection,
+            "${Telephony.Sms._ID} > ? AND ${Telephony.Sms._ID} <= ?",
+            arrayOf(after.toString(), boundary.toString()), "${Telephony.Sms._ID} ASC")
+            ?: throw java.io.IOException("SMS provider unavailable")
+        var more = false
+        cursor.use {
+            while (it.moveToNext()) {
+                if (messages.size == limit) { more = true; break }
+                val message = SmsMessage(it.getLong(0), it.getString(1) ?: "", it.getString(2) ?: "",
+                    it.getLong(3), it.getInt(4), it.getInt(5) == 1)
+                // Do not authorize deletion if an OEM provider ignored the selection/order.
+                if (message.id <= (messages.lastOrNull()?.id ?: after) || message.id > boundary)
+                    throw java.io.IOException("SMS provider returned an invalid page")
+                messages.add(message)
+            }
+        }
+        return SyncPage(messages, boundary, if (more) messages.last().id else boundary, more)
+    }
+
     fun getAllSms(offset: Int = 0, limit: Int = 500): List<SmsMessage> {
         val messages = mutableListOf<SmsMessage>()
         val uri = Telephony.Sms.CONTENT_URI

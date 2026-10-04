@@ -43,11 +43,49 @@ class SMSSyncClient: ObservableObject {
         let hasMore: Bool
     }
 
+    struct SyncPage: Codable {
+        let `protocol`: Int
+        let after: Int64
+        let upper: Int64
+        let next: Int64
+        let hasMore: Bool
+        let messages: [SMSMessageJSON]
+
+        func validate(after expected: Int64, upper boundary: Int64?) throws {
+            guard self.protocol == 2, after == expected, after >= 0, upper >= after,
+                  boundary == nil || upper == boundary, next >= after, next <= upper,
+                  messages.count <= 200,
+                  hasMore ? (next > after && next < upper && messages.last?.id == next) : next == upper
+            else { throw SyncError.invalidResponse }
+            var previous = after
+            for message in messages {
+                guard message.id > previous, message.id <= next,
+                      (-62_135_596_800_000...253_402_300_799_999).contains(message.date),
+                      Int16(exactly: message.type) != nil else { throw SyncError.invalidResponse }
+                previous = message.id
+            }
+        }
+    }
+
+    func fetchSyncPage(after: Int64, upper: Int64?) async throws -> SyncPage {
+        guard let baseURL, var components = URLComponents(string: baseURL) else { throw SyncError.invalidURL }
+        components.path = "/api/sync"
+        components.queryItems = [URLQueryItem(name: "after", value: String(after)),
+                                 URLQueryItem(name: "limit", value: "200")]
+        if let upper { components.queryItems?.append(URLQueryItem(name: "upper", value: String(upper))) }
+        guard let url = components.url else { throw SyncError.invalidURL }
+        let (data, _) = try await authenticatedData(from: url)
+        let page = try JSONDecoder().decode(SyncPage.self, from: data)
+        try page.validate(after: after, upper: upper)
+        return page
+    }
+
     struct DeviceInfo: Codable {
         let deviceName: String
         let totalSMS: Int
         let lastMessageTimestamp: Int64
         let version: String
+        let syncProtocol: Int?
     }
 
     struct PairResponse: Codable {
@@ -153,6 +191,7 @@ class SMSSyncClient: ObservableObject {
     }
 
     enum SyncError: LocalizedError {
+        case incompatibleProtocol
         case invalidURL
         case invalidResponse
         case unauthorized
@@ -160,6 +199,7 @@ class SMSSyncClient: ObservableObject {
 
         var errorDescription: String? {
             switch self {
+            case .incompatibleProtocol: return "Update the Android app to use resumable sync, then reconnect."
             case .invalidURL: return "The phone address or pairing PIN is invalid."
             case .invalidResponse: return "The phone returned an invalid response."
             case .unauthorized: return "Pair this Mac with your phone again to continue."

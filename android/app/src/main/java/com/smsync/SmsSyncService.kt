@@ -184,15 +184,9 @@ class SmsSyncService : Service() {
             session = resources // Capture partial initialization for rollback.
             if (!isCurrent(ticket)) { closeSession(); return }
             server.startServer()
-            val observer = SmsContentObserver(reader,
-                onNewMessage = { if (isCurrent(ticket)) server.broadcastMessage(it) },
-                dispatch = { task -> worker.execute { if (isCurrent(ticket)) task() } },
-                onFailure = { error -> main.post {
-                    if (isCurrent(ticket)) finish(if (error is SecurityException)
-                        "SMS access was removed. Allow access to resume."
-                    else "Could not read SMS updates. Tap Start sync to retry.")
-                } })
-            observer.setInitialTimestamp(reader.getLatestTimestamp())
+            val observer = SmsContentObserver(
+                onChanged = { if (isCurrent(ticket)) server.broadcastSyncRequired() },
+                dispatch = { task -> worker.execute { if (isCurrent(ticket)) task() } })
             resources.observer = observer
             contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
             if (!isCurrent(ticket)) { closeSession(); return }

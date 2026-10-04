@@ -91,7 +91,8 @@ struct ConversationRow: View {
     @ObservedObject private var contacts = ContactResolver.shared
 
     private var contactName: String {
-        contacts.displayName(for: conversation.contactName)
+        let name = contacts.displayName(for: conversation.contactName)
+        return conversation.isLegacyArchive ? name + " (Archived)" : name
     }
 
     private var hasUnread: Bool {

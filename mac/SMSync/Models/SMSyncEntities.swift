@@ -7,6 +7,7 @@ public class SMSMessageEntity: NSManagedObject {
         return NSFetchRequest<SMSMessageEntity>(entityName: "SMSMessageEntity")
     }
 
+    @NSManaged public var deviceID: String?
     @NSManaged public var id: Int64
     @NSManaged public var address: String?
     @NSManaged public var body: String?
@@ -26,5 +27,6 @@ public class SyncStateEntity: NSManagedObject {
     @NSManaged public var deviceID: String?
     @NSManaged public var lastSyncTimestamp: Date?
     @NSManaged public var pairedAt: Date?
+    @NSManaged public var checkpoint: Data?
     @NSManaged public var totalSynced: Int64
 }

@@ -8,6 +8,7 @@ class WebSocketManager: ObservableObject {
     private var session: URLSession?
     private var onMessageReceived: ((SMSSyncClient.SMSMessageJSON) -> Void)?
     private var onReconnected: (() -> Void)?
+    private var onSyncRequired: (() -> Void)?
     private var reconnectTimer: DispatchSourceTimer?
     private var pingTimer: DispatchSourceTimer?
     private var hasConnectedOnce = false
@@ -19,10 +20,12 @@ class WebSocketManager: ObservableObject {
 
     func connect(host: String, port: Int, deviceToken: String, fingerprint: String,
                  onMessage: @escaping (SMSSyncClient.SMSMessageJSON) -> Void,
-                 onReconnected: (() -> Void)? = nil) {
+                 onReconnected: (() -> Void)? = nil,
+                 onSyncRequired: (() -> Void)? = nil) {
         disconnectInternal()
         onMessageReceived = onMessage
         self.onReconnected = onReconnected
+        self.onSyncRequired = onSyncRequired
         self.deviceToken = deviceToken
         self.fingerprint = fingerprint
         self.host = host
@@ -140,8 +143,12 @@ class WebSocketManager: ObservableObject {
     private func handleMessage(_ text: String) {
         guard let data = text.data(using: .utf8),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let event = json["event"] as? String,
-              event == "new_sms",
+              let event = json["event"] as? String else { return }
+        if event == "sync_required" {
+            DispatchQueue.main.async { self.onSyncRequired?() }
+            return
+        }
+        guard event == "new_sms",
               let messageData = json["data"] else {
             return
         }

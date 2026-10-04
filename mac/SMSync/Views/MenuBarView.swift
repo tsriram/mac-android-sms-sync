@@ -82,8 +82,8 @@ struct MenuBarView: View {
         }
         .alert("Clear Local Cache?", isPresented: $confirmClearCache) {
             Button("Clear Cache", role: .destructive) {
-                SMSDatabase.shared.clearCache()
                 viewModel.resetAfterCacheClear()
+                SMSDatabase.shared.clearCache()
             }
             Button("Cancel", role: .cancel) {}
         } message: {

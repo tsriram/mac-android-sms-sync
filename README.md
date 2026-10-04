@@ -95,6 +95,10 @@ To revoke access, choose **Unpair Phone…** in the Mac menu bar while the phone
 
 See [SECURITY.md](SECURITY.md) for the trust model and validation details. Public-release work remains tracked in [TODO.md](TODO.md).
 
+## Resumable sync
+
+Update both apps for sync protocol 2. History imports in pages, with each page and its phone-specific checkpoint saved together. Reconnection resumes saved progress; repeated reconciliation picks up edits, deletions, and missed live events. Existing unscoped history remains separately labeled **Archived**. See [sync protocol and migration](docs/SYNC_PROTOCOL.md) for consistency, performance, and validation limits.
+
 ## Authorization regression checks
 
 With the Android SDK and a compatible JDK configured:

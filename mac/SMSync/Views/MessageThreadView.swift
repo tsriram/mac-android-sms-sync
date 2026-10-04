@@ -15,7 +15,8 @@ struct MessageThreadView: View {
     }
 
     private var contactName: String {
-        ContactResolver.shared.displayName(for: conversation.contactName)
+        let name = ContactResolver.shared.displayName(for: conversation.contactName)
+        return conversation.isLegacyArchive ? name + " (Archived)" : name
     }
 
     private var friendlyNumber: String {
