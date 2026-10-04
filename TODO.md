@@ -6,7 +6,7 @@ Source: implementation review, 2026-10-03. Work through these items in order, on
 
 - [x] 1. Enforce pairing and authorization. Remove remotely readable PINs; persist paired credentials; authenticate SMS, contacts, device information, and WebSocket access; have the Mac send its credential. Reject missing/invalid credentials. Implemented with 11 Android and 5 Mac regression checks; physical-device validation remains in the release checklist.
 - [x] 2. Secure transport and device identity. Implemented platform TLS with out-of-band certificate pinning, persistent Android Keystore identity, Mac Keychain pairing records, legacy credential/PIN rejection, attempt limits, and revocation from both apps. Verified by 14 Android unit tests, a real Keystore/TLS/live-revocation emulator test, 5 Mac request checks, and 8 Mac security scenarios. See `SECURITY.md`; physical-device and signed-release validation remain release gates.
-- [ ] 3. Resolve Android distribution and permissions. Target the required Android API, prepare the Google Play cross-device SMS permission declaration if using Play, and remove the incomplete default-SMS-app path. Store approval remains an external release dependency.
+- [x] 3. Prepare Android distribution and permissions. Target API 36 with a compatible toolchain; remove the incomplete default-SMS-app path and unused SMS/MMS receivers; disclose SMS use before requesting access. The cross-device SMS declaration draft and explicit unsubmitted release gates are in `docs/ANDROID_DISTRIBUTION.md`. Store approval remains an external release dependency; background reliability remains item 4.
 - [ ] 4. Redesign Android background operation. Choose a supported service strategy; handle timeouts, process death, permission revocation, network changes, startup failures, and complete service shutdown. Validate on physical devices.
 - [ ] 5. Make sync resumable and loss-resistant. Stable pagination, durable per-device checkpoints, millisecond timestamps, updates/deletions, equal-timestamp handling, reconciliation, and interrupted-sync recovery.
 - [ ] 6. Make persistence correct. Device-scoped message identities, uniqueness constraints, transactional upserts, propagated save errors, schema migration, and recovery from store failures.
@@ -37,6 +37,8 @@ Source: implementation review, 2026-10-03. Work through these items in order, on
 - [ ] 22. Validation and support. Automated regression coverage/CI, private diagnostics, upgrade and recovery checks, privacy/data disclosures, support materials, dependency notices, and current documentation.
 
 ## Public release acceptance checks
+
+- [ ] Android SMS permission declaration approved and the intended distribution/install path validated (see `docs/ANDROID_DISTRIBUTION.md`).
 
 - [ ] Unpaired and revoked devices cannot access messages, contacts, or live events.
 - [ ] Pairing and subsequent traffic resist interception and device impersonation.

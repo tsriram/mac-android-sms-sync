@@ -4,6 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/page_bg"
+    android:fitsSystemWindows="true"
     android:fillViewport="true">
 
     <LinearLayout
@@ -304,32 +305,28 @@
             android:layout_height="wrap_content"
             android:text="Remove All Paired Macs" />
 
-        <com.google.android.material.button.MaterialButtonToggleGroup
+        <LinearLayout
             android:id="@+id/permission_actions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:singleSelection="false"
+            android:orientation="vertical"
             android:visibility="gone">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/sms_permission_disclosure"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btn_grant_sms"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/grant_sms_permission"
-                android:textColor="@color/brand_blue" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btn_default_sms"
-                style="@style/Widget.MaterialComponents.Button.TextButton"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/set_default_sms"
-                android:textColor="@color/brand_blue" />
-        </com.google.android.material.button.MaterialButtonToggleGroup>
+                android:layout_marginTop="8dp"
+                android:text="@string/grant_sms_permission" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/tv_footer"
@@ -337,7 +334,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:gravity="center"
-            android:text="SMSync keeps running in the background with the notification active."
+            android:text="@string/background_sync_note"
             android:textColor="@color/text_secondary"
             android:textSize="12sp" />
     </LinearLayout>

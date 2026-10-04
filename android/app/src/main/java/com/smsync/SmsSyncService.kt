@@ -101,9 +101,16 @@ class SmsSyncService : Service() {
         return START_STICKY
     }
 
+    // Android 15+ limits dataSync foreground-service time. Stop promptly when
+    // the budget expires; the complete background strategy is tracked in TODO 4.
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Keep the sync service alive even if the user swipes the app away.
-        // START_STICKY will have us restarted by the system if we're killed.
+        // Swiping the activity away does not explicitly stop sync. System
+        // time limits still apply, and a sticky restart is not guaranteed.
         super.onTaskRemoved(rootIntent)
     }
 

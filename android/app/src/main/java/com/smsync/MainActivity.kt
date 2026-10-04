@@ -12,7 +12,6 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.Telephony
 import android.widget.Button
 import android.widget.TextView
 import android.widget.Toast
@@ -20,16 +19,14 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.android.material.card.MaterialCardView
-import com.google.android.material.button.MaterialButtonToggleGroup
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var permissionActions: MaterialButtonToggleGroup
+    private lateinit var permissionActions: android.view.View
     private lateinit var btnGrantSms: Button
-    private lateinit var btnDefaultSms: Button
     private lateinit var tvConnectionState: TextView
     private lateinit var tvServerStatus: TextView
     private lateinit var statusDot: android.view.View
@@ -75,7 +72,6 @@ class MainActivity : AppCompatActivity() {
 
         permissionActions = findViewById(R.id.permission_actions)
         btnGrantSms = findViewById(R.id.btn_grant_sms)
-        btnDefaultSms = findViewById(R.id.btn_default_sms)
         tvConnectionState = findViewById(R.id.tv_connection_state)
         tvServerStatus = findViewById(R.id.tv_server_status)
         statusDot = findViewById(R.id.status_dot)
@@ -87,7 +83,6 @@ class MainActivity : AppCompatActivity() {
         tvPinHint = findViewById(R.id.tv_pin_hint)
 
         btnGrantSms.setOnClickListener { requestSmsPermission() }
-        btnDefaultSms.setOnClickListener { requestDefaultSmsApp() }
         findViewById<Button>(R.id.btn_pair_pin).setOnClickListener { showPairingPin() }
 
         findViewById<Button>(R.id.btn_revoke_devices).setOnClickListener {
@@ -272,12 +267,6 @@ class MainActivity : AppCompatActivity() {
                 NOTIFICATIONS_PERMISSION_CODE
             )
         }
-    }
-
-    private fun requestDefaultSmsApp() {
-        val intent = Intent(Telephony.Sms.Intents.ACTION_CHANGE_DEFAULT)
-            .putExtra(Telephony.Sms.Intents.EXTRA_PACKAGE_NAME, packageName)
-        startActivity(intent)
     }
 
     private fun showPairingPin() {

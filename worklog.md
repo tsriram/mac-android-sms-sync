@@ -33,3 +33,15 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Integration testing caught and fixed Android Conscrypt's need for `DIGEST_NONE` authorization when signing a prehashed TLS transcript. The portable Mac TLS fixture explicitly uses SHA-256 and named EC parameters to work across installed OpenSSL/LibreSSL versions. Test-created Keychain records and TLS fixtures are removed by the harness.
 - Added `SECURITY.md` with the trust model, storage/migration behavior, revocation semantics, platform references, and remaining validation limits. No physical-device, complete interactive pairing, independent security review, or signed-release validation is claimed.
 - Next: Android distribution/permission strategy, required target API, and removal of the incomplete default-SMS-app path (item 3).
+
+## 2026-10-04 — Prepare Android distribution and permissions
+
+- Commit subject: `fix: prepare Android permissions and API 36 distribution`
+- Completed the repository preparation for TODO item 3. Raised compile/target SDK to 36 while retaining minimum API 26. Updated AGP to 8.10.1, Gradle to 8.11.1, and Kotlin to 2.2.21 with the supported compiler-options DSL. Checked official Play and toolchain documentation for the required target and version compatibility.
+- Removed the default-SMS-app action, its button/string, both nonfunctional SMS/MMS delivery receivers, and the unused RECEIVE_SMS permission. READ_SMS remains the only requested SMS permission; the existing content observer detects provider changes.
+- Added a visible disclosure before SMS permission approval explaining message/code access, encrypted transfers to paired Macs, background access, and retained Mac copies. Replaced the button toggle group with a single permission action.
+- Enabled system-window inset handling on the main scroll view and added the newer foreground-service timeout callback to stop foreground operation and request service shutdown. Replaced the unconditional background-running promise. The complete service lifecycle, cleanup, recovery, and physical-device behavior remain item 4.
+- Added `docs/ANDROID_DISTRIBUTION.md` with the cross-device exception strategy, permission inventory, concrete declaration draft, reviewer demonstration, installer restrictions, and unsubmitted Play release gates. Updated README and TODO; actual store approval is explicitly unchecked in the public-release checklist.
+- Validation: `:app:assembleDebug` succeeded using JDK 21 and SDK 36; `git diff --check` passed. Gradle downloaded the new toolchain and missing SDK platform using the existing SDK license. Existing deprecated NanoHTTPD/Wi-Fi APIs and an SDK tooling XML-version warning remain. No tests were added or run for this item, and no interactive/emulator/physical-device behavior is claimed as validated.
+- No store submission was made. Hosted privacy policy, signing, reviewer artifacts, permission approval, and validation through the intended installer remain release dependencies.
+- Next: redesign Android background operation and finish lifecycle/error recovery (item 4).

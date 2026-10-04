@@ -18,7 +18,7 @@ Sync SMS messages from your Android phone to your Mac over local WiFi.
 
 ## Requirements
 
-- **Android**: API 26+ (Android 8.0+), sideloaded APK
+- **Android**: API 26+ (Android 8.0+); builds target API 36. Public distribution is pending permission approval and release work.
 - **Mac**: macOS 13+, Xcode 15+
 
 ## Project Structure
@@ -50,13 +50,15 @@ mac-android-sms-sync/
 
 ### Android App
 
-1. Open the `android/` folder in Android Studio
+1. Open the `android/` folder in Android Studio with JDK 17 or 21 and Android SDK platform 36 installed
 2. Let Gradle sync
 3. Connect your Android device via USB
 4. Enable Developer Options → USB Debugging
 5. Run the app
-6. Grant SMS permission when prompted
+6. Read the SMS disclosure, tap **Allow SMS access**, and approve the Android permission request. Installer restrictions can prevent a grant; becoming the default SMS app is not supported.
 7. The app will show your device IP and wait for Mac to connect
+
+See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the Play declaration draft, permission inventory, and pending submission gates. Background reliability remains in progress; Android can pause sync.
 
 ### Mac App
 
