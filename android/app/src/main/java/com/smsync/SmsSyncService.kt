@@ -47,8 +47,6 @@ class SmsSyncService : Service() {
             private set
         @Volatile var isClientConnected = false
             private set
-        @Volatile var lastSyncAt = 0L
-            private set
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -167,10 +165,11 @@ class SmsSyncService : Service() {
                 AuthManager(getSharedPreferences(PREFS_NAME, MODE_PRIVATE)),
                 onClientConnected = { connectionChanged(ticket) },
                 onClientDisconnected = { connectionChanged(ticket) },
-                onSyncPerformed = { main.post {
+                onDataRequested = { main.post {
                     if (isCurrent(ticket)) {
-                        lastSyncAt = System.currentTimeMillis()
-                        publish("SMS transferred to Mac")
+                        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                            .putLong("last_data_request_at", System.currentTimeMillis()).apply()
+                        publish("Mac requested data. Check the Mac for sync progress.")
                     }
                 } },
                 hostname = address,

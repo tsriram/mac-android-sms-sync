@@ -25,7 +25,12 @@ struct MainWindowView: View {
                 EmptyConversationView()
             }
         }
-        .safeAreaInset(edge: .top) { StorageStatusView(viewModel: viewModel).padding(.horizontal) }
+        .safeAreaInset(edge: .top) {
+            VStack(spacing: 0) {
+                StorageStatusView(viewModel: viewModel).padding(.horizontal)
+                ConnectionBanner(viewModel: viewModel)
+            }
+        }
         .frame(minWidth: 800, minHeight: 500)
     }
 }
@@ -56,49 +61,35 @@ struct ConnectionBanner: View {
     @ObservedObject var viewModel: SyncViewModel
 
     var body: some View {
-        HStack {
-            Circle()
-                .fill(statusColor)
-                .frame(width: 8, height: 8)
-            Text(statusText)
-                .font(.caption)
-            Spacer()
-            if viewModel.isConnected {
-                if let name = viewModel.deviceName {
-                    Text(name)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+        HStack(spacing: 10) {
+            Circle().fill(viewModel.statusColor).frame(width: 8, height: 8)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(viewModel.statusTitle).font(.caption.weight(.medium))
+                Text(viewModel.connectionStateMessage).font(.caption).foregroundStyle(.secondary)
+                if let warning = viewModel.contactWarning {
+                    Text(warning).font(.caption).foregroundStyle(.secondary)
                 }
-                Button("Sync") {
-                    viewModel.connectAndSync()
-                }
-                .controlSize(.small)
             }
+            Spacer()
+            if viewModel.isWorking { ProgressView().controlSize(.small) }
+            Button("Sync Now") { viewModel.syncNow() }
+                .disabled(!viewModel.canSync)
+                .controlSize(.small)
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
         .background(.bar)
     }
+}
 
-    private var statusColor: Color {
-        switch viewModel.connectionState {
-        case .connected, .syncing: return .green
-        case .discovering, .discovered: return .orange
-        case .pairing: return .yellow
+extension SyncViewModel {
+    var statusColor: Color {
+        switch connectionState {
+        case .connected: return .green
+        case .syncing, .connecting, .clearing, .revoking: return .blue
+        case .discovering, .polling, .recovering, .pairing: return .orange
         case .disconnected: return .gray
         case .error: return .red
-        }
-    }
-
-    private var statusText: String {
-        switch viewModel.connectionState {
-        case .disconnected: return "Disconnected"
-        case .discovering: return "Searching for phone..."
-        case .discovered: return "Phone found"
-        case .pairing: return "Pairing..."
-        case .connected: return "Connected"
-        case .syncing: return "Syncing messages..."
-        case .error(let msg): return "Error: \(msg)"
         }
     }
 }

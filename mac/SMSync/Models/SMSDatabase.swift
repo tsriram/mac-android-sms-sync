@@ -336,6 +336,16 @@ class SMSDatabase: ObservableObject {
         if !isReady { throw StorageFailure(message: storageError ?? "Local history is unavailable.") }
     }
 
+    func syncSummary(deviceID: String) throws -> (count: Int, completedAt: Date?) {
+        let count = try latestMessageCount(deviceID: deviceID)
+        guard let context = container?.viewContext else { throw StorageFailure(message: "Local history is unavailable.") }
+        let request = SyncStateEntity.fetchRequest()
+        request.predicate = NSPredicate(format: "deviceID == %@", deviceID)
+        request.fetchLimit = 1
+        do { return (count, try context.fetch(request).first?.lastSyncTimestamp) }
+        catch { reportFailure(error, operation: "read"); throw StorageFailure(message: storageError!) }
+    }
+
     func latestMessageCount(deviceID: String? = nil) throws -> Int {
         guard isReady, let context = container?.viewContext else { throw StorageFailure(message: storageError ?? "Local history is unavailable.") }
         let request = SMSMessageEntity.fetchRequest()

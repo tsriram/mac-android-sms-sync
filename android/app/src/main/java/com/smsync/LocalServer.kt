@@ -14,7 +14,7 @@ class LocalServer(
     private val authManager: AuthManager,
     private val onClientConnected: () -> Unit,
     private val onClientDisconnected: () -> Unit = {},
-    private val onSyncPerformed: () -> Unit = {},
+    private val onDataRequested: () -> Unit = {},
     hostname: String? = null,
     private val isAvailable: () -> Boolean = { true },
     private val hasContactsAccess: () -> Boolean = { true },
@@ -151,7 +151,7 @@ class LocalServer(
             jsonResponse(JSONObject().apply {
                 put("protocol", 2); put("after", after); put("upper", page.upper)
                 put("next", page.next); put("hasMore", page.hasMore); put("messages", messages)
-            }).also { onSyncPerformed() }
+            }).also { onDataRequested() }
         } catch (_: IOException) {
             jsonResponse(JSONObject().put("error", "SMS provider unavailable; retry sync"), Response.Status.SERVICE_UNAVAILABLE)
         }
@@ -185,7 +185,7 @@ class LocalServer(
             put("total", smsReader.getTotalCount())
             put("hasMore", offset + limit < smsReader.getTotalCount())
         }
-        onSyncPerformed()
+        onDataRequested()
         return jsonResponse(json)
     }
 
@@ -201,7 +201,7 @@ class LocalServer(
                 put("number", contact.number)
             })
         }
-        onSyncPerformed()
+        onDataRequested()
         return jsonResponse(JSONObject().apply {
             put("contacts", contactsArray)
             put("total", contactsArray.length())

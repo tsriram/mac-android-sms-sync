@@ -24,39 +24,29 @@ struct ConnectionSettingsTab: View {
     var body: some View {
         Form {
             Section("Status") {
-                LabeledContent("State", value: statusText)
+                LabeledContent("State", value: viewModel.statusTitle)
+                Text(viewModel.connectionStateMessage).font(.caption).foregroundStyle(.secondary)
                 if let name = viewModel.deviceName {
                     LabeledContent("Device", value: name)
                 }
             }
 
             Section("Actions") {
-                if viewModel.isConnected {
+                if viewModel.canPause {
                     Button("Disconnect") {
                         viewModel.disconnect()
                     }
                     .foregroundColor(.red)
                 } else {
                     Button("Connect") {
-                        viewModel.startDiscovery()
-                    }
+                        viewModel.syncNow()
+                    }.disabled(!viewModel.canSync)
                 }
             }
         }
         .padding()
     }
 
-    private var statusText: String {
-        switch viewModel.connectionState {
-        case .disconnected: return "Disconnected"
-        case .discovering: return "Searching..."
-        case .discovered: return "Found"
-        case .pairing: return "Pairing"
-        case .connected: return "Connected"
-        case .syncing: return "Syncing"
-        case .error: return "Error"
-        }
-    }
 }
 
 struct SyncSettingsTab: View {
@@ -65,12 +55,12 @@ struct SyncSettingsTab: View {
     var body: some View {
         Form {
             Section("Sync Status") {
-                LabeledContent("Last Sync", value: viewModel.lastSyncDate?.formatted() ?? "Never")
-                LabeledContent("Messages Synced", value: "\(viewModel.messagesSynced)")
+                LabeledContent("Last Completed Sync", value: viewModel.lastSyncDate?.formatted() ?? "Never")
+                LabeledContent("Saved SMS for This Phone", value: "\(viewModel.messagesSynced)")
                 Button("Sync Now") {
-                    viewModel.connectAndSync()
+                    viewModel.syncNow()
                 }
-                .disabled(!viewModel.isConnected)
+                .disabled(!viewModel.canSync)
             }
         }
         .padding()

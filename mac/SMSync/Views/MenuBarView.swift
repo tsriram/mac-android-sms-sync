@@ -19,6 +19,10 @@ struct MenuBarView: View {
                 Text(viewModel.connectionStateMessage).font(.caption).foregroundStyle(.secondary)
             }
 
+            if let warning = viewModel.contactWarning {
+                Text(warning).font(.caption).foregroundStyle(.secondary)
+            }
+
             statsCard
 
             if viewModel.showPairingSheet {
@@ -26,9 +30,8 @@ struct MenuBarView: View {
             }
 
             VStack(spacing: 2) {
-                actionRow(title: "Sync Now", symbol: "arrow.clockwise", disabled: !database.isReady || viewModel.isClearingHistory || viewModel.isRevokingAccess) {
-                    if viewModel.isConnected { viewModel.connectAndSync() }
-                    else { viewModel.startDiscovery() }
+                actionRow(title: "Sync Now", symbol: "arrow.clockwise", disabled: !database.isReady || !viewModel.canSync) {
+                    viewModel.syncNow()
                 }
 
                 DisclosureGroup(isExpanded: $showManualConnect) {
@@ -135,21 +138,17 @@ struct MenuBarView: View {
         HStack(spacing: 10) {
             ZStack {
                 Circle()
-                    .fill(statusColor.opacity(0.18))
+                    .fill(viewModel.statusColor.opacity(0.18))
                     .frame(width: 22, height: 22)
                 Circle()
-                    .fill(statusColor)
+                    .fill(viewModel.statusColor)
                     .frame(width: 9, height: 9)
             }
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(statusText)
+                Text(viewModel.statusTitle)
                     .font(.system(size: 13, weight: .medium))
-                if isActive {
-                    Text(activeDetail)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
+                if viewModel.isWorking { ProgressView().controlSize(.small) }
             }
 
             Spacer()
@@ -164,11 +163,14 @@ struct MenuBarView: View {
 
     private var statsCard: some View {
         HStack(spacing: 0) {
-            statTile(value: "\(viewModel.messagesSynced)", label: "Messages")
+            statTile(value: "\(viewModel.messagesSynced)", label: "Saved SMS")
             statDivider
             statTile(value: "\(ContactResolver.shared.phoneContactCount)", label: "Contacts")
             statDivider
-            statTile(value: lastSyncShort, label: "Last sync")
+            TimelineView(.periodic(from: .now, by: 30)) { _ in
+                statTile(value: lastSyncShort, label: "Last completed")
+                    .help(viewModel.lastSyncDate?.formatted() ?? "No completed sync for this phone")
+            }
         }
         .padding(.vertical, 10)
         .background(Color(nsColor: .controlBackgroundColor).opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -199,46 +201,7 @@ struct MenuBarView: View {
 
     private var lastSyncShort: String {
         guard let date = viewModel.lastSyncDate else { return "—" }
-        return date.formatted(.relative(presentation: .named).locale(Locale(identifier: "en")))
-    }
-
-    private var isActive: Bool {
-        switch viewModel.connectionState {
-        case .connected, .syncing: return true
-        default: return false
-        }
-    }
-
-    private var activeDetail: String {
-        switch viewModel.connectionState {
-        case .syncing: return "Fetching messages…"
-        case .connected:
-            guard let date = viewModel.lastSyncDate else { return "Up to date" }
-            return "Up to date as of \(date.formatted(date: .omitted, time: .shortened))"
-        default: return ""
-        }
-    }
-
-    private var statusColor: Color {
-        switch viewModel.connectionState {
-        case .connected, .syncing: return .green
-        case .discovering, .discovered: return .orange
-        case .pairing: return .yellow
-        case .disconnected: return .gray
-        case .error: return .red
-        }
-    }
-
-    private var statusText: String {
-        switch viewModel.connectionState {
-        case .disconnected: return "Disconnected"
-        case .discovering: return "Searching for phone..."
-        case .discovered: return "Phone found"
-        case .pairing: return "Pairing..."
-        case .connected: return "Connected"
-        case .syncing: return "Syncing..."
-        case .error: return "Error"
-        }
+        return date.formatted(.relative(presentation: .named))
     }
 
     private func actionRow(title: String, symbol: String, role: ButtonRole? = nil, disabled: Bool = false, action: @escaping () -> Void) -> some View {

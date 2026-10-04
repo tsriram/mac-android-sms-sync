@@ -14,7 +14,7 @@ Source: implementation review, 2026-10-03. Work through these items in order, on
 
 ## P1 — Dependable everyday use
 
-- [ ] 8. Truthful connection and sync states. Confirm connection before showing success, distinguish pairing/offline/recovery, surface failures, and persist accurate sync information.
+- [ ] 8. Truthful connection and sync states. Implementation complete: shared Mac status presentation separates pairing, connecting, syncing, live-update recovery, automatic retry, pause, and maintenance; green requires a completed reconciliation and confirmed live transport. Saved counts and last completed sync restore from phone-scoped database records. Android reports requests without claiming Mac persistence. Runtime transition/relaunch checks remain required; see `docs/SYNC_STATUS.md`.
 - [ ] 9. Discovery and reconnection. Trusted device selection, disappearance and address changes, IPv6/manual-address validation, sleep/wake recovery, bounded backoff, and useful network troubleshooting.
 - [ ] 10. Threading and resource ownership. Move Android queries/networking off the UI thread, synchronize WebSocket membership, bound slow-client queues, and enforce Swift actor/Core Data context ownership.
 - [ ] 11. Large-history performance. Incremental imports, indexed queries, conversation summaries, paginated/lazy thread rendering, and usable recent messages during historical sync.

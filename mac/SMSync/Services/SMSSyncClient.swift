@@ -3,9 +3,6 @@ import Combine
 
 @MainActor
 class SMSSyncClient: ObservableObject {
-    @Published var isConnected = false
-    @Published var lastError: String?
-
     private var baseURL: String?
     private var session: URLSession?
     private let sessionFactory: (String) -> URLSession

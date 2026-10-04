@@ -203,18 +203,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         val connected = SmsSyncService.isClientConnected
-        val syncing = connected && SmsSyncService.lastSyncAt > 0L
 
         tvConnectionState.text = when {
             !SmsSyncService.isRunning -> "Sync paused"
-            syncing -> "Connected to Mac"
             connected -> "Connected to Mac"
             else -> "Sync enabled"
         }
         setStatusDot(
             when {
-                syncing -> Color.rgb(0x2E, 0x7D, 0x32)   // green
-                connected -> Color.rgb(0xF9, 0xA8, 0x25) // amber
+                connected -> Color.rgb(0x2E, 0x7D, 0x32) // authenticated live connection
                 else -> Color.rgb(0x61, 0x61, 0x61)      // gray
             }
         )
@@ -253,16 +250,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateLastSyncLabel() {
+        val lastRequest = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .getLong("last_data_request_at", 0L)
         tvLastSync.text = when {
-            SmsSyncService.lastSyncAt <= 0L -> "Never"
+            lastRequest <= 0L -> "Never"
             else -> {
-                val diff = System.currentTimeMillis() - SmsSyncService.lastSyncAt
+                val diff = System.currentTimeMillis() - lastRequest
                 when {
                     diff < 60_000L -> "Just now"
                     diff < 3_600_000L -> "${diff / 60_000L}m ago"
                     diff < 86_400_000L -> "${diff / 3_600_000L}h ago"
                     else -> SimpleDateFormat("MMM d", Locale.getDefault())
-                        .format(Date(SmsSyncService.lastSyncAt))
+                        .format(Date(lastRequest))
                 }
             }
         }

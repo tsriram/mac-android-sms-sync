@@ -5,19 +5,25 @@ import Combine
 class SyncViewModel: ObservableObject {
     static let shared = SyncViewModel()
 
-    @Published var connectionState: ConnectionState = .disconnected
+    @Published private(set) var connectionState: ConnectionState = .disconnected
     @Published var deviceName: String?
-    @Published var lastSyncDate: Date?
-    @Published var messagesSynced: Int = 0
+    @Published private(set) var lastSyncDate: Date?
+    @Published private(set) var messagesSynced: Int = 0
     @Published var showPairingSheet = false
-    @Published var generatedPin: String?
+    @Published private(set) var isSyncInProgress = false
+    @Published private(set) var syncProgress = 0
+    @Published private(set) var contactWarning: String?
     @Published var pairingError: String?
     @Published var errorMessage: String?
 
     enum ConnectionState {
         case disconnected
         case discovering
-        case discovered(BonjourDiscovery.DiscoveredDevice)
+        case connecting
+        case polling
+        case recovering(String)
+        case revoking
+        case clearing
         case pairing
         case connected
         case syncing
@@ -33,7 +39,7 @@ class SyncViewModel: ObservableObject {
 
     private var currentDevice: BonjourDiscovery.DiscoveredDevice?
     private var pollTimer: Timer?
-    private var wantsConnection = true
+    @Published private var wantsConnection = true
     private var pairingTask: Task<Void, Never>?
     private var pairingClient: SMSSyncClient?
     private var cleanupTasks: [UUID: Task<Void, Never>] = [:]
@@ -52,14 +58,60 @@ class SyncViewModel: ObservableObject {
     var isConnected: Bool {
         if case .connected = connectionState { return true }
         if case .syncing = connectionState { return true }
-        if case .pairing = connectionState { return true }
         return false
+    }
+
+    var canPause: Bool { wantsConnection && !isClearingHistory && !isRevokingAccess }
+
+    var canSync: Bool {
+        database.isReady && !isClearingHistory && !isRevokingAccess && !isSyncInProgress && !showPairingSheet
+    }
+
+    var isWorking: Bool {
+        switch connectionState {
+        case .connecting, .discovering, .syncing, .revoking, .clearing: return true
+        case .pairing: return isPairingInProgress
+        default: return false
+        }
+    }
+
+    func syncNow() {
+        guard canSync else { return }
+        if currentDevice != nil {
+            wantsConnection = true
+            if pairingManager.isPaired { connectAndSync() } else { startPairing() }
+        } else { startDiscovery() }
+    }
+
+    private func restoreSyncSummary() {
+        guard database.isReady else { return }
+        guard let identity = pairingManager.fingerprint else {
+            messagesSynced = 0; lastSyncDate = nil
+            return
+        }
+        do {
+            let summary = try database.syncSummary(deviceID: identity)
+            messagesSynced = summary.count
+            lastSyncDate = summary.completedAt
+        } catch {
+            // Database failures are presented by the shared storage notice.
+        }
     }
 
     init() {
         do { try pairingManager.checkPairingStatus() }
         catch { errorMessage = error.localizedDescription }
+        deviceName = pairingManager.pairedDeviceName
         syncClient.configureSecurity(fingerprint: pairingManager.fingerprint, deviceToken: pairingManager.deviceToken)
+
+        webSocketManager.$isConnected.removeDuplicates().sink { [weak self] connected in
+            guard let self, self.wantsConnection else { return }
+            switch self.connectionState {
+            case .connected, .polling:
+                self.connectionState = connected ? .connected : .polling
+            default: break
+            }
+        }.store(in: &cancellables)
 
         database.$storageError.compactMap { $0 }.sink { [weak self] message in
             guard let self else { return }
@@ -71,7 +123,9 @@ class SyncViewModel: ObservableObject {
             guard let self else { return }
             let revision = self.connectionRevision
             Task { @MainActor [weak self] in
-                guard let self, self.wantsConnection, self.connectionRevision == revision else { return }
+                guard let self, self.database.isReady else { return }
+                self.restoreSyncSummary()
+                guard self.wantsConnection, self.database.isReady, self.connectionRevision == revision else { return }
                 self.startDiscovery()
             }
         }.store(in: &cancellables)
@@ -115,7 +169,10 @@ class SyncViewModel: ObservableObject {
         disconnectSyncWork()
         currentDevice = device
         syncClient.configureSecurity(fingerprint: pairingManager.fingerprint, deviceToken: pairingManager.deviceToken)
-        connectionState = .discovered(device)
+        connectionState = .connecting
+        contactWarning = nil
+        restoreSyncSummary()
+        guard wantsConnection, database.isReady else { return }
         deviceName = device.name
         syncClient.configure(host: device.hostName, port: device.port)
 
@@ -192,6 +249,7 @@ class SyncViewModel: ObservableObject {
                     self.syncClient.configureSecurity(fingerprint: code.fingerprint, deviceToken: token)
                     self.isPairingInProgress = false
                     self.showPairingSheet = false
+                    self.restoreSyncSummary()
                     self.connectAndSync()
                 }
             } catch {
@@ -230,16 +288,20 @@ class SyncViewModel: ObservableObject {
         guard wantsConnection, !isRevokingAccess, !isClearingHistory, database.isReady, pairingManager.isPaired, syncTask == nil,
               let device = currentDevice, let identity = pairingManager.fingerprint else { return }
         let revision = connectionRevision
-        if !isConnected { connectionState = .syncing }
+        retryWorkItem?.cancel(); retryWorkItem = nil
+        connectionState = .connecting
+        syncProgress = 0
+        isSyncInProgress = true
         if pollTimer == nil { startReconnectPoll() }
         let writer = writeSession
         syncTask = Task {
-            defer { if connectionRevision == revision { syncTask = nil } }
+            defer { if connectionRevision == revision { syncTask = nil; isSyncInProgress = false } }
             do {
                 let info = try await syncClient.fetchDeviceInfo()
                 try Task.checkCancellation()
                 guard connectionRevision == revision else { return }
                 guard info.syncProtocol == 2 else { throw SMSSyncClient.SyncError.incompatibleProtocol }
+                connectionState = .syncing
                 deviceName = info.deviceName
                 if socketRevision != revision {
                     connectWebSocket(host: device.hostName, port: device.port)
@@ -256,7 +318,9 @@ class SyncViewModel: ObservableObject {
                     guard connectionRevision == revision else { return }
                     try await database.applySyncPage(page, deviceID: identity, session: writer)
                     guard connectionRevision == revision else { return }
-                    messagesSynced = try database.latestMessageCount(deviceID: identity)
+                    syncProgress += page.messages.count
+                    restoreSyncSummary()
+                    guard connectionRevision == revision else { return }
                     if !page.hasMore { break }
                     after = page.next
                     upper = page.upper
@@ -265,8 +329,9 @@ class SyncViewModel: ObservableObject {
                 guard connectionRevision == revision else { return }
                 retryWorkItem?.cancel()
                 retryWorkItem = nil
-                lastSyncDate = Date()
-                connectionState = .connected
+                restoreSyncSummary()
+                guard connectionRevision == revision else { return }
+                connectionState = webSocketManager.isConnected ? .connected : .polling
                 pairingManager.saveLastKnown(host: device.hostName, port: device.port)
                 await fetchContactsIfNeeded(revision: revision)
             } catch is CancellationError {
@@ -277,11 +342,11 @@ class SyncViewModel: ObservableObject {
                 if connectionRevision == revision { requirePairing() }
             } catch SMSSyncClient.SyncError.incompatibleProtocol {
                 guard connectionRevision == revision else { return }
-                stopReconnectPoll()
+                disconnect()
                 connectionState = .error(SMSSyncClient.SyncError.incompatibleProtocol.localizedDescription)
             } catch {
                 guard connectionRevision == revision else { return }
-                connectionState = .error("Sync interrupted: \(error.localizedDescription) Saved progress will resume.")
+                connectionState = .recovering("Could not finish syncing. Check that your phone is running SMSync on the same Wi-Fi. Retrying automatically; saved progress is kept.")
                 scheduleReconnectRetry()
             }
         }
@@ -307,8 +372,13 @@ class SyncViewModel: ObservableObject {
             try Task.checkCancellation()
             guard connectionRevision == revision, wantsConnection else { return }
             ContactResolver.shared.setPhoneContacts(contacts.contacts)
+            contactWarning = nil
+        } catch SMSSyncClient.SyncError.unauthorized {
+            guard !Task.isCancelled, connectionRevision == revision, wantsConnection else { return }
+            requirePairing()
         } catch {
-            // Contact loading is optional. A canceled response must never repopulate the cache.
+            guard !Task.isCancelled, connectionRevision == revision, wantsConnection else { return }
+            contactWarning = "Contact names are unavailable. Messages are still available; names will be retried on the next sync."
         }
     }
 
@@ -363,6 +433,7 @@ class SyncViewModel: ObservableObject {
         writeSession = SMSDatabase.SyncSession()
         syncTask?.cancel()
         syncTask = nil
+        isSyncInProgress = false
         socketRevision = nil
         webSocketManager.disconnect()
         stopReconnectPoll()
@@ -373,6 +444,7 @@ class SyncViewModel: ObservableObject {
         disconnectSyncWork()
         showPairingSheet = false
         pairingError = nil
+        contactWarning = nil
         discovery.stopDiscovery()
         currentDevice = nil
         connectionState = .disconnected
@@ -382,6 +454,7 @@ class SyncViewModel: ObservableObject {
         guard !isClearingHistory, !isRevokingAccess, database.isReady else { return }
         disconnect()
         isClearingHistory = true
+        connectionState = .clearing
         let revision = connectionRevision
         clearTask = Task {
             defer { isClearingHistory = false; clearTask = nil }
@@ -389,6 +462,7 @@ class SyncViewModel: ObservableObject {
                 try await database.clearCache()
                 messagesSynced = 0
                 lastSyncDate = nil
+                if connectionRevision == revision { connectionState = .disconnected }
             } catch {
                 if connectionRevision == revision { connectionState = .error(error.localizedDescription) }
             }
@@ -405,7 +479,10 @@ class SyncViewModel: ObservableObject {
             // Store migration/opening belongs to the database and finishes safely even if we disconnect.
             await database.retryOpen()
             guard !Task.isCancelled, connectionRevision == revision, wantsConnection else { return }
-            if database.isReady { startDiscovery() }
+            if database.isReady {
+                restoreSyncSummary()
+                if wantsConnection, database.isReady { startDiscovery() }
+            }
         }
     }
 
@@ -414,6 +491,7 @@ class SyncViewModel: ObservableObject {
         syncClient.configureSecurity(fingerprint: nil, deviceToken: nil)
         do { try pairingManager.unpair() }
         catch { connectionState = .error(error.localizedDescription); return }
+        restoreSyncSummary()
         startPairing()
         pairingError = "This Mac is no longer authorized. Show a new pairing code on your phone."
     }
@@ -427,7 +505,7 @@ class SyncViewModel: ObservableObject {
         client.configureSecurity(fingerprint: credential.fingerprint, deviceToken: credential.deviceToken)
         disconnect()
         isRevokingAccess = true
-        connectionState = .error("Revoking this Mac’s access…")
+        connectionState = .revoking
         let revision = connectionRevision
         revocationTask = Task {
             defer { client.cancel(); revocationTask = nil; isRevokingAccess = false }
@@ -438,6 +516,8 @@ class SyncViewModel: ObservableObject {
                     try self.pairingManager.unpair()
                     self.syncClient.configureSecurity(fingerprint: nil, deviceToken: nil)
                     self.deviceName = nil
+                    self.messagesSynced = 0
+                    self.lastSyncDate = nil
                     if self.connectionRevision == revision { self.connectionState = .disconnected }
                 }
             } catch {
@@ -450,8 +530,36 @@ class SyncViewModel: ObservableObject {
         }
     }
 
+    var statusTitle: String {
+        switch connectionState {
+        case .disconnected: return "Sync paused"
+        case .discovering: return "Searching for phone…"
+        case .connecting: return "Connecting to phone…"
+        case .pairing: return isPairingInProgress ? "Verifying pairing…" : "Pair your phone"
+        case .syncing: return "Syncing messages…"
+        case .connected: return "Connected · Live updates"
+        case .polling: return "Live updates reconnecting"
+        case .recovering: return "Sync interrupted · Retrying"
+        case .revoking: return "Revoking access…"
+        case .clearing: return "Clearing local history…"
+        case .error: return "Needs attention"
+        }
+    }
+
     var connectionStateMessage: String {
-        if case .error(let message) = connectionState { return message }
-        return ""
+        switch connectionState {
+        case .disconnected: return "Saved messages remain available. Choose Sync Now to resume."
+        case .discovering: return "Start sync on your phone and connect both devices to the same Wi-Fi."
+        case .connecting: return "Checking the paired phone before fetching messages."
+        case .pairing: return pairingError ?? "Enter the pairing code shown on your phone."
+        case .syncing: return "\(syncProgress.formatted()) messages checked this pass. Progress is saved as pages finish."
+        case .connected:
+            if let date = lastSyncDate { return "Last completed sync: \(date.formatted()). Changes are checked regularly." }
+            return "Changes are checked regularly."
+        case .polling: return "Live updates are unavailable. Checking messages every 10 seconds while reconnecting."
+        case .recovering(let message), .error(let message): return message
+        case .revoking: return "Waiting for your phone to confirm removal of this Mac."
+        case .clearing: return "Sync is paused while saved messages are removed."
+        }
     }
 }
