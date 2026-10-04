@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 
+@MainActor
 class BonjourDiscovery: ObservableObject {
     @Published var discoveredDevice: DiscoveredDevice?
     @Published var isScanning = false
@@ -11,6 +12,7 @@ class BonjourDiscovery: ObservableObject {
         let port: Int
     }
 
+    private var generation = UUID()
     private var browser: NetServiceBrowser?
     private var serviceDelegate: ServiceDelegate?
     private var foundServices: [NetService] = []
@@ -20,14 +22,17 @@ class BonjourDiscovery: ObservableObject {
         isScanning = true
         browser = NetServiceBrowser()
         serviceDelegate = ServiceDelegate()
+        let ticket = generation
         serviceDelegate?.onServiceFound = { [weak self] service in
-            DispatchQueue.main.async {
-                self?.handleServiceFound(service)
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == ticket, self.isScanning else { return }
+                self.handleServiceFound(service)
             }
         }
         serviceDelegate?.onServiceResolved = { [weak self] service in
-            DispatchQueue.main.async {
-                self?.handleServiceResolved(service)
+            Task { @MainActor [weak self] in
+                guard let self, self.generation == ticket, self.isScanning else { return }
+                self.handleServiceResolved(service)
             }
         }
         browser?.delegate = serviceDelegate
@@ -35,9 +40,14 @@ class BonjourDiscovery: ObservableObject {
     }
 
     func stopDiscovery() {
-        guard let browser = browser else { return }
-        browser.stop()
-        self.browser = nil
+        generation = UUID()
+        browser?.delegate = nil
+        browser?.stop()
+        browser = nil
+        for service in foundServices { service.delegate = nil; service.stop() }
+        serviceDelegate?.onServiceFound = nil
+        serviceDelegate?.onServiceResolved = nil
+        discoveredDevice = nil
         serviceDelegate = nil
         foundServices.removeAll()
         isScanning = false
@@ -51,6 +61,7 @@ class BonjourDiscovery: ObservableObject {
     }
 
     private func handleServiceResolved(_ service: NetService) {
+        guard foundServices.contains(where: { $0 === service }) else { return }
         let port = service.port
         let name = service.name
 

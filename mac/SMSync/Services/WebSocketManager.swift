@@ -1,20 +1,20 @@
 import Foundation
 import Combine
 
+@MainActor
 class WebSocketManager: ObservableObject {
-    @Published var isConnected = false
-
-    private var webSocketTask: URLSessionWebSocketTask?
+    @Published private(set) var isConnected = false
+    private var socket: URLSessionWebSocketTask?
     private var session: URLSession?
+    private var receiveTask: Task<Void, Never>?
+    private var pingTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
+    private var generation = UUID()
     private var onMessageReceived: ((SMSSyncClient.SMSMessageJSON) -> Void)?
     private var onReconnected: (() -> Void)?
     private var onSyncRequired: (() -> Void)?
-    private var reconnectTimer: DispatchSourceTimer?
-    private var pingTimer: DispatchSourceTimer?
-    private var hasConnectedOnce = false
     private var deviceToken: String?
     private var fingerprint: String?
-
     private(set) var host: String?
     private(set) var port: Int?
 
@@ -22,20 +22,21 @@ class WebSocketManager: ObservableObject {
                  onMessage: @escaping (SMSSyncClient.SMSMessageJSON) -> Void,
                  onReconnected: (() -> Void)? = nil,
                  onSyncRequired: (() -> Void)? = nil) {
-        disconnectInternal()
+        disconnect()
+        self.host = host
+        self.port = port
+        self.deviceToken = deviceToken
+        self.fingerprint = fingerprint
         onMessageReceived = onMessage
         self.onReconnected = onReconnected
         self.onSyncRequired = onSyncRequired
-        self.deviceToken = deviceToken
-        self.fingerprint = fingerprint
-        self.host = host
-        self.port = port
-        hasConnectedOnce = false
-        openSocket(host: host, port: port)
+        openSocket()
     }
 
-    private func openSocket(host: String, port: Int) {
-        guard let deviceToken, let fingerprint, PairingCode.validFingerprint(fingerprint) else { return }
+    private func openSocket() {
+        closeTransport()
+        guard let host, let port, let deviceToken, let fingerprint,
+              PairingCode.validFingerprint(fingerprint) else { return }
         var components = URLComponents()
         components.scheme = "wss"
         components.host = host
@@ -44,132 +45,96 @@ class WebSocketManager: ObservableObject {
         guard let url = components.url else { return }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
-        session?.invalidateAndCancel()
-        session = PinnedSessionDelegate.session(fingerprint: fingerprint)
-        webSocketTask = session?.webSocketTask(with: request)
-        webSocketTask?.resume()
-        isConnected = true
-        listenForMessages()
-        startPing()
-        if hasConnectedOnce {
-            onReconnected?()
+        let session = PinnedSessionDelegate.session(fingerprint: fingerprint)
+        let task = session.webSocketTask(with: request)
+        self.session = session
+        socket = task
+        let ticket = generation
+        task.resume()
+        receiveTask = Task { [weak self] in
+            do {
+                while !Task.isCancelled {
+                    let message = try await task.receive()
+                    guard let self, self.isCurrent(task, ticket) else { return }
+                    self.confirmConnection()
+                    switch message {
+                    case .string(let text): self.handleMessage(Data(text.utf8))
+                    case .data(let data): self.handleMessage(data)
+                    @unknown default: break
+                    }
+                }
+            } catch {
+                guard let self, self.isCurrent(task, ticket), !Task.isCancelled else { return }
+                self.connectionFailed()
+            }
         }
-        hasConnectedOnce = true
+        pingTask = Task { [weak self] in
+            do {
+                while !Task.isCancelled {
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        task.sendPing { error in
+                            if let error { continuation.resume(throwing: error) }
+                            else { continuation.resume() }
+                        }
+                    }
+                    guard let self, self.isCurrent(task, ticket) else { return }
+                    self.confirmConnection()
+                    try await Task.sleep(nanoseconds: 30_000_000_000)
+                }
+            } catch {
+                guard let self, self.isCurrent(task, ticket), !Task.isCancelled else { return }
+                self.connectionFailed()
+            }
+        }
     }
 
-    func disconnect() {
-        disconnectInternal()
-        deviceToken = nil
-        fingerprint = nil
-        host = nil
-        port = nil
+    private func isCurrent(_ task: URLSessionWebSocketTask, _ ticket: UUID) -> Bool {
+        generation == ticket && socket === task
     }
 
-    private func disconnectInternal() {
-        reconnectTimer?.cancel()
-        reconnectTimer = nil
-        pingTimer?.cancel()
-        pingTimer = nil
-        webSocketTask?.cancel(with: .goingAway, reason: nil)
-        webSocketTask = nil
-        session?.invalidateAndCancel()
-        session = nil
+    private func confirmConnection() {
+        guard !isConnected else { return }
+        isConnected = true
+        onReconnected?()
+    }
+
+    private func connectionFailed() {
+        closeTransport()
+        guard host != nil else { return }
+        let ticket = generation
+        reconnectTask = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { return }
+            guard let self, self.generation == ticket, !Task.isCancelled else { return }
+            self.reconnectTask = nil
+            self.openSocket()
+        }
+    }
+
+    private func closeTransport() {
+        generation = UUID()
+        receiveTask?.cancel(); receiveTask = nil
+        pingTask?.cancel(); pingTask = nil
+        reconnectTask?.cancel(); reconnectTask = nil
+        socket?.cancel(with: .goingAway, reason: nil); socket = nil
+        session?.invalidateAndCancel(); session = nil
         isConnected = false
     }
 
-    private func listenForMessages() {
-        guard let task = webSocketTask else { return }
-        task.receive { [weak self] result in
-            guard let self, self.webSocketTask === task else { return }
-            switch result {
-            case .success(let message):
-                switch message {
-                case .string(let text):
-                    self.handleMessage(text)
-                case .data(let data):
-                    if let text = String(data: data, encoding: .utf8) {
-                        self.handleMessage(text)
-                    }
-                @unknown default:
-                    break
-                }
-                self.listenForMessages()
-            case .failure(let error):
-                print("WebSocket error: \(error)")
-                DispatchQueue.main.async {
-                    guard self.isConnected else { return }
-                    self.isConnected = false
-                    self.scheduleReconnect()
-                }
-            }
-        }
+    func disconnect() {
+        closeTransport()
+        host = nil; port = nil
+        deviceToken = nil; fingerprint = nil
+        onMessageReceived = nil; onReconnected = nil; onSyncRequired = nil
     }
 
-    private func scheduleReconnect() {
-        guard host != nil, port != nil else { return }
-        reconnectTimer?.cancel()
-        let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now() + 3)
-        timer.setEventHandler { [weak self] in
-            timer.cancel()
-            guard let self, let host = self.host, let port = self.port else { return }
-            self.openSocket(host: host, port: port)
-        }
-        reconnectTimer = timer
-        timer.resume()
-    }
-
-    private func startPing() {
-        pingTimer?.cancel()
-        let timer = DispatchSource.makeTimerSource(queue: .main)
-        timer.schedule(deadline: .now() + 30, repeating: 30)
-        timer.setEventHandler { [weak self] in
-            guard let self, self.isConnected else { return }
-            self.webSocketTask?.sendPing { error in
-                if let error = error {
-                    print("Ping failed: \(error)")
-                    DispatchQueue.main.async {
-                        guard self.isConnected else { return }
-                        self.isConnected = false
-                        self.scheduleReconnect()
-                    }
-                }
-            }
-        }
-        pingTimer = timer
-        timer.resume()
-    }
-
-    private func handleMessage(_ text: String) {
-        guard let data = text.data(using: .utf8),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+    private func handleMessage(_ data: Data) {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let event = json["event"] as? String else { return }
-        if event == "sync_required" {
-            DispatchQueue.main.async { self.onSyncRequired?() }
-            return
-        }
-        guard event == "new_sms",
-              let messageData = json["data"] else {
-            return
-        }
-
-        let jsonData = try? JSONSerialization.data(withJSONObject: messageData)
-        if let jsonData = jsonData,
-           let message = try? JSONDecoder().decode(SMSSyncClient.SMSMessageJSON.self, from: jsonData) {
-            DispatchQueue.main.async {
-                self.onMessageReceived?(message)
-            }
-        }
-    }
-
-    func sendPing() {
-        webSocketTask?.sendPing { [weak self] error in
-            if let error = error {
-                print("Ping failed: \(error)")
-                DispatchQueue.main.async {
-                    self?.isConnected = false
-                }
-            }
+        if event == "sync_required" { onSyncRequired?(); return }
+        if event == "new_sms", let value = json["data"],
+           let bytes = try? JSONSerialization.data(withJSONObject: value),
+           let message = try? JSONDecoder().decode(SMSSyncClient.SMSMessageJSON.self, from: bytes) {
+            onMessageReceived?(message)
         }
     }
 }

@@ -26,8 +26,9 @@ struct MenuBarView: View {
             }
 
             VStack(spacing: 2) {
-                actionRow(title: "Sync Now", symbol: "arrow.clockwise", disabled: !viewModel.isConnected) {
-                    viewModel.connectAndSync()
+                actionRow(title: "Sync Now", symbol: "arrow.clockwise", disabled: !database.isReady || viewModel.isClearingHistory || viewModel.isRevokingAccess) {
+                    if viewModel.isConnected { viewModel.connectAndSync() }
+                    else { viewModel.startDiscovery() }
                 }
 
                 DisclosureGroup(isExpanded: $showManualConnect) {

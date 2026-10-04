@@ -49,9 +49,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else {
-            if !(viewModel?.isConnected ?? false) {
-                viewModel?.startDiscovery()
-            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
             hideMainWindow()

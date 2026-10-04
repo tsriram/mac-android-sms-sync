@@ -235,22 +235,28 @@ class SMSDatabase: ObservableObject {
         let upper: Int64
     }
 
-    private func storageOperation<T>(_ operation: () async throws -> T) async throws -> T {
-        do { return try await operation() }
-        catch is CancellationError { throw CancellationError() }
-        catch let error as SMSSyncClient.SyncError { throw error }
-        catch {
+    private func storageOperation<T>(session: SyncSession, _ operation: () async throws -> T) async throws -> T {
+        do {
+            let result = try await operation()
+            try session.withActive {}
+            return result
+        } catch {
+            // Obsolete reads/failures must not pause a replacement connection or repaint cleared history.
+            try session.withActive {}
+            if error is CancellationError { throw CancellationError() }
+            if let protocolError = error as? SMSSyncClient.SyncError { throw protocolError }
             reportFailure(error, operation: "save or read")
             throw StorageFailure(message: storageError!)
         }
     }
 
-    func checkpoint(for deviceID: String) async throws -> Checkpoint? {
+    func checkpoint(for deviceID: String, session: SyncSession) async throws -> Checkpoint? {
         guard PairingCode.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
         let context = try writer()
-        return try await storageOperation {
+        return try await storageOperation(session: session) {
             try await context.perform {
                 do {
+                    try session.withActive {}
                     let request = SyncStateEntity.fetchRequest()
                     request.predicate = NSPredicate(format: "deviceID == %@", deviceID)
                     request.fetchLimit = 1
@@ -259,7 +265,7 @@ class SMSDatabase: ObservableObject {
                     if let value = try? JSONDecoder().decode(Checkpoint.self, from: data),
                        value.after >= 0, value.upper > value.after { return value }
                     state.checkpoint = nil
-                    try context.save()
+                    try session.withActive { try context.save() }
                     return nil
                 } catch { context.rollback(); throw error }
             }
@@ -270,7 +276,7 @@ class SMSDatabase: ObservableObject {
     func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession) async throws {
         guard PairingCode.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
         let context = try writer()
-        try await storageOperation {
+        try await storageOperation(session: session) {
             try await context.perform {
                 do {
                     try session.withActive {}
