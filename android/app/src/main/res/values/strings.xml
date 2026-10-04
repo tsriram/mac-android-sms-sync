@@ -5,7 +5,9 @@
     <string name="permission_missing">SMS permission required</string>
     <string name="grant_sms_permission">Allow SMS access</string>
     <string name="sms_permission_disclosure">SMSync reads your SMS messages, including verification codes, and transfers them over an encrypted local connection to Macs you pair. Sync can continue while this app is in the background. Copies remain on your Mac after unpairing. Your usual messaging app still sends and receives messages. Tap Allow SMS access to continue, then approve the Android permission request.</string>
-    <string name="background_sync_note">Android may pause background sync. Open SMSync to resume.</string>
+    <string name="background_sync_note">Tap Start sync to make this phone available to your Mac over Wi-Fi. Pause anytime here or in the notification. After Android stops sync or your phone restarts, tap Start sync again.</string>
+    <string name="start_sync">Start sync</string>
+    <string name="pause_sync">Pause sync</string>
     <string name="show_pairing_pin">Show Pairing Code</string>
     <string name="status_server_stopped">Server: Stopped</string>
     <string name="status_waiting_connection">Server: Waiting for connection</string>

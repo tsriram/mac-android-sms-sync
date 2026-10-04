@@ -56,9 +56,9 @@ mac-android-sms-sync/
 4. Enable Developer Options → USB Debugging
 5. Run the app
 6. Read the SMS disclosure, tap **Allow SMS access**, and approve the Android permission request. Installer restrictions can prevent a grant; becoming the default SMS app is not supported.
-7. The app will show your device IP and wait for Mac to connect
+7. Tap **Start sync**, then connect your phone and Mac to the same Wi-Fi. When ready, the app shows the phone address.
 
-See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the Play declaration draft, permission inventory, and pending submission gates. Background reliability remains in progress; Android can pause sync.
+See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the Play declaration draft, permission inventory, and pending submission gates. Use **Pause sync** in the app or notification to stop. After Android stops the process or the phone restarts, open SMSync and tap **Start sync** again. See [background lifecycle](docs/ANDROID_BACKGROUND.md) for recovery behavior and pending device validation.
 
 ### Mac App
 
@@ -74,7 +74,7 @@ See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the
 - **Menu bar icon**: Quick access to connection status and recent messages
 - **Full window**: Click "Open Full Window" for conversations sidebar + message threads
 - **Settings**: Manage paired devices, trigger manual sync
-- **Real-time**: New SMS are pushed automatically when both devices are on the same network
+- **Real-time**: While Android sync is enabled, new SMS are pushed when both devices are connected over the same Wi-Fi
 
 ## Privacy
 

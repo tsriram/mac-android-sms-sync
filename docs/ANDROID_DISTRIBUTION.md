@@ -14,7 +14,7 @@ The app compiles and targets API 36, retaining Android 8.0/API 26 as its minimum
 
 Use JDK 17 or 21, Android SDK platform 36, AGP 8.10.1, Gradle 8.11.1, and Kotlin 2.2.21. The wrapper and plugin versions are pinned. [AGP compatibility](https://developer.android.com/build/releases/agp-8-10-0-release-notes), [Kotlin compatibility](https://kotlinlang.org/docs/gradle-configure-project.html)
 
-The target upgrade enables newer platform behavior. The main scroll view applies system-window insets. The service calls `stopForeground` and `stopSelf` when its data-sync time budget expires. This does not provide dependable overnight sync: service cleanup, recovery, startup ordering, and the supported background strategy remain TODO item 4. Android limits data-sync foreground services to six background hours per 24-hour period. [Android target behavior](https://developer.android.com/about/versions/16/behavior-changes-16), [service timeouts](https://developer.android.com/develop/background-work/services/fgs/timeout)
+The main scroll view applies system-window insets. Background operation uses a user-started `remoteMessaging` foreground service on Android 14+, matching phone-to-Mac text transfer. Earlier Android versions use an untyped foreground service. Android's generic data-sync time budget is no longer the service strategy. See [background lifecycle](ANDROID_BACKGROUND.md) for startup, pause, recovery, and pending physical-device validation. [Android foreground service types](https://developer.android.com/develop/background-work/services/fgs/service-types#remote-messaging)
 
 ## Permission inventory
 
@@ -25,8 +25,7 @@ The target upgrade enables newer platform behavior. The main scroll view applies
 | `POST_NOTIFICATIONS` | Show the foreground sync notification on Android 13+. |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Local encrypted server connections and network monitoring. |
 | `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | Wi-Fi address lookup and multicast discovery. |
-| `WAKE_LOCK` | Existing Wi-Fi lock; review battery use with the background redesign. |
-| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | Current foreground data-sync service; declaration must match the eventual release implementation. |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGING` | User-started remote messaging with a visible notification and Pause action; declare this use in the release submission. |
 
 There are no SMS/MMS delivery receivers and no `RECEIVE_SMS`, `SEND_SMS`, call-log, or SMS-write permission. New SMS are detected through a content observer on the SMS provider. The app does not send SMS, handle MMS attachments, or read RCS.
 
@@ -44,7 +43,7 @@ There are no SMS/MMS delivery receivers and no `RECEIVE_SMS`, `SEND_SMS`, call-l
 Use synthetic messages and contacts. Provide the exact Android release version, a usable signed Mac companion, installation instructions, and a recording without personal messages or usable pairing credentials.
 
 1. Install on a supported phone without changing its default messaging app.
-2. Show the SMS disclosure and Android grant flow. Explain the separate contacts and notification requests.
+2. Show the SMS disclosure and Android grant flow. Explain optional contacts, then tap Start sync and show the notification request and Pause action.
 3. Put both devices on the same network. Show discovery, the phone's pairing code, and successful pairing on the Mac.
 4. Show historical SMS and a newly received SMS appearing on the Mac. Show that the existing messaging app still receives messages.
 5. Revoke pairing on the phone and demonstrate that the Mac loses access. Explain that downloaded history remains.

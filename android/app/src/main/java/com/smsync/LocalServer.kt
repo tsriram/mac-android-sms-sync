@@ -15,13 +15,36 @@ class LocalServer(
     private val authManager: AuthManager,
     private val onClientConnected: () -> Unit,
     private val onClientDisconnected: () -> Unit = {},
-    private val onSyncPerformed: () -> Unit = {}
-) : NanoWSD(8484) {
+    private val onSyncPerformed: () -> Unit = {},
+    hostname: String? = null,
+    private val isAvailable: () -> Boolean = { true },
+    private val hasContactsAccess: () -> Boolean = { true },
+    private val onSmsAccessLost: () -> Unit = {}
+) : NanoWSD(hostname, 8484) {
 
     private val wsClients = java.util.concurrent.CopyOnWriteArraySet<SmsWebSocket>()
     private val handler by lazy { Handler(Looper.getMainLooper()) }
 
+    @Volatile private var closed = false
+    val hasClients: Boolean get() = wsClients.isNotEmpty()
+    private val delivery = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L,
+        java.util.concurrent.TimeUnit.MILLISECONDS, java.util.concurrent.ArrayBlockingQueue<Runnable>(32),
+        java.util.concurrent.ThreadFactory { task -> Thread(task, "smsync-delivery").apply { isDaemon = true } })
+
     override fun serve(session: IHTTPSession): NanoHTTPD.Response {
+        if (closed || !isAvailable()) {
+            if (!closed) onSmsAccessLost()
+            return jsonResponse(JSONObject().put("error", "Sync paused on phone"), Response.Status.SERVICE_UNAVAILABLE)
+        }
+        return try {
+            serveAvailable(session)
+        } catch (error: SecurityException) {
+            onSmsAccessLost()
+            jsonResponse(JSONObject().put("error", "SMS access unavailable on phone"), Response.Status.FORBIDDEN)
+        }
+    }
+
+    private fun serveAvailable(session: IHTTPSession): NanoHTTPD.Response {
         val uri = session.uri
         val params = session.parms
 
@@ -142,7 +165,11 @@ class LocalServer(
 
     private fun handleContacts(): NanoHTTPD.Response {
         val contactsArray = JSONArray()
-        contactReader.getAllContacts().forEach { contact ->
+        // Contacts are optional, including revocation between the check and provider query.
+        val contacts = if (hasContactsAccess()) try {
+            contactReader.getAllContacts()
+        } catch (_: SecurityException) { emptyList() } else emptyList()
+        contacts.forEach { contact ->
             contactsArray.put(JSONObject().apply {
                 put("name", contact.name)
                 put("number", contact.number)
@@ -161,6 +188,20 @@ class LocalServer(
     }
 
     fun broadcastMessage(message: SmsMessage) {
+        if (closed || !isAvailable()) return
+        try {
+            delivery.execute { if (!closed && isAvailable()) deliverMessage(message) }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // A stalled Mac must not block service shutdown or accumulate unbounded messages.
+            // Drop connections so clients reconnect and pull history again.
+            delivery.queue.clear()
+            asyncRunner.closeAll()
+            wsClients.clear()
+            handler.post { onClientDisconnected() }
+        }
+    }
+
+    private fun deliverMessage(message: SmsMessage) {
         val json = JSONObject().apply {
             put("event", "new_sms")
             put("data", JSONObject().apply {
@@ -174,6 +215,7 @@ class LocalServer(
         }
         val messageStr = json.toString()
         for (client in wsClients) {
+            if (closed || !isAvailable()) return
             try {
                 if (!authManager.isAuthorized(client.authorization)) {
                     client.close(NanoWSD.WebSocketFrame.CloseCode.PolicyViolation, "Pairing revoked", false)
@@ -196,6 +238,13 @@ class LocalServer(
         }
     }
 
+    override fun stop() {
+        closed = true
+        delivery.shutdownNow()
+        // Close raw sockets first; do not wait for a close frame behind a stalled write.
+        try { super.stop() } finally { wsClients.clear() }
+    }
+
     @Throws(IOException::class)
     fun startServer() {
         makeSecure(TlsIdentity.socketFactory(), null)
@@ -205,8 +254,13 @@ class LocalServer(
     inner class SmsWebSocket(handshake: IHTTPSession) : NanoWSD.WebSocket(handshake) {
         val authorization = handshake.headers["authorization"]
         override fun onOpen() {
-            if (!authManager.withAuthorization(authorization) { wsClients.add(this) }) {
+            if (closed || !isAvailable() || !authManager.withAuthorization(authorization) { wsClients.add(this) }) {
                 close(NanoWSD.WebSocketFrame.CloseCode.PolicyViolation, "Pairing revoked", false)
+                return
+            }
+            if (closed || !isAvailable()) {
+                wsClients.remove(this)
+                close(NanoWSD.WebSocketFrame.CloseCode.GoingAway, "Sync paused", false)
                 return
             }
             handler.post { onClientConnected() }

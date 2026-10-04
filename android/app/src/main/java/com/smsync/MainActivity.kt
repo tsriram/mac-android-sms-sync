@@ -39,6 +39,9 @@ class MainActivity : AppCompatActivity() {
 
     private var authManager: AuthManager? = null
     private var receiverRegistered = false
+    private var startPending = false
+    private var revoking = false
+    private var pairingInProgress = false
     private val uiHandler = Handler(Looper.getMainLooper())
 
     private val statusReceiver = object : BroadcastReceiver() {
@@ -47,6 +50,7 @@ class MainActivity : AppCompatActivity() {
             if (status != null) {
                 tvServerStatus.text = status
             }
+            startPending = false
             refreshStatusUi()
         }
     }
@@ -84,6 +88,13 @@ class MainActivity : AppCompatActivity() {
 
         btnGrantSms.setOnClickListener { requestSmsPermission() }
         findViewById<Button>(R.id.btn_pair_pin).setOnClickListener { showPairingPin() }
+        findViewById<Button>(R.id.btn_sync).setOnClickListener {
+            if (SmsSyncService.isRunning) {
+                stopService(Intent(this, SmsSyncService::class.java))
+            } else {
+                startSyncService()
+            }
+        }
 
         findViewById<Button>(R.id.btn_revoke_devices).setOnClickListener {
             androidx.appcompat.app.AlertDialog.Builder(this)
@@ -93,7 +104,23 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("Remove all") { _, _ ->
                     cardPin.visibility = android.view.View.GONE
                     tvPin.text = ""
-                    startService(Intent(this, SmsSyncService::class.java).setAction(SmsSyncService.ACTION_REVOKE))
+                    revoking = true
+                    refreshStatusUi()
+                    stopService(Intent(this, SmsSyncService::class.java))
+                    Thread {
+                        val result = runCatching {
+                            AuthManager(getSharedPreferences(PREFS_NAME, MODE_PRIVATE)).revokeAll()
+                        }
+                        runOnUiThread {
+                            revoking = false
+                            if (!isDestroyed) {
+                                refreshStatusUi()
+                                Toast.makeText(this, if (result.isSuccess)
+                                    "All Macs removed. Start sync and pair again when ready."
+                                else "Could not remove paired Macs. Try again.", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }.start()
                 }.show()
         }
         registerStatusReceiver()
@@ -119,7 +146,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        uiHandler.removeCallbacks(refreshRunnable)
+        uiHandler.removeCallbacksAndMessages(null)
         if (receiverRegistered) {
             unregisterReceiver(statusReceiver)
             receiverRegistered = false
@@ -143,9 +170,6 @@ class MainActivity : AppCompatActivity() {
             == PackageManager.PERMISSION_GRANTED
         ) {
             permissionActions.visibility = android.view.View.GONE
-            requestNotificationsPermissionIfNeeded()
-            requestContactsPermission()
-            startSyncService()
         } else {
             permissionActions.visibility = android.view.View.VISIBLE
             tvConnectionState.text = "SMS permission required"
@@ -155,6 +179,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshStatusUi() {
+        val allowed = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
+        findViewById<Button>(R.id.btn_sync).apply {
+            setText(if (SmsSyncService.isRunning) R.string.pause_sync else R.string.start_sync)
+            isEnabled = allowed && !startPending && !revoking
+        }
+        findViewById<Button>(R.id.btn_pair_pin).isEnabled = allowed && SmsSyncService.isRunning && !revoking && !pairingInProgress
+        findViewById<Button>(R.id.btn_revoke_devices).isEnabled = !revoking
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -166,14 +197,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         permissionActions.visibility = android.view.View.GONE
+        if (!SmsSyncService.isRunning) {
+            cardPin.visibility = android.view.View.GONE
+            tvPin.text = ""
+        }
 
         val connected = SmsSyncService.isClientConnected
         val syncing = connected && SmsSyncService.lastSyncAt > 0L
 
         tvConnectionState.text = when {
-            syncing -> "Synced with Mac"
+            !SmsSyncService.isRunning -> "Sync paused"
+            syncing -> "Connected to Mac"
             connected -> "Connected to Mac"
-            else -> "Waiting for Mac…"
+            else -> "Sync enabled"
         }
         setStatusDot(
             when {
@@ -247,12 +283,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startSyncService() {
-        val intent = Intent(this, SmsSyncService::class.java)
-            .setAction(SmsSyncService.ACTION_START)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(intent)
-        } else {
-            startService(intent)
+        startPending = true
+        refreshStatusUi()
+        try {
+            startForegroundService(Intent(this, SmsSyncService::class.java).setAction(SmsSyncService.ACTION_START))
+            // The service broadcasts its actual state; never infer success from this call.
+            uiHandler.postDelayed({ startPending = false; refreshStatusUi() }, 5_000)
+            requestNotificationsPermissionIfNeeded()
+        } catch (error: RuntimeException) {
+            startPending = false
+            refreshStatusUi()
+            Toast.makeText(this, "Could not start sync. Keep SMSync open and try again.", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -274,23 +315,27 @@ class MainActivity : AppCompatActivity() {
             val prefs: SharedPreferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
             AuthManager(prefs).also { authManager = it }
         }
-        val button = findViewById<Button>(R.id.btn_pair_pin)
-        button.isEnabled = false
+        pairingInProgress = true
+        refreshStatusUi()
         Thread {
             try {
                 val fingerprint = TlsIdentity.fingerprint()
                 val pin = manager.getActivePin() ?: manager.generatePin()
                 val code = "SMSYNC1:$fingerprint:$pin"
                 runOnUiThread {
+                    pairingInProgress = false
                     if (isDestroyed) return@runOnUiThread
-                    button.isEnabled = true
+                    refreshStatusUi()
+                    if (revoking || !SmsSyncService.isRunning) return@runOnUiThread
                     tvPin.text = code
                     cardPin.visibility = android.view.View.VISIBLE
                     tvPinHint.text = "Enter this complete code on your Mac. It verifies this phone and expires in two minutes."
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    button.isEnabled = true
+                    pairingInProgress = false
+                    if (isDestroyed) return@runOnUiThread
+                    refreshStatusUi()
                     Toast.makeText(this, "Could not create a secure pairing code. Try again.", Toast.LENGTH_LONG).show()
                 }
             }
@@ -326,6 +371,8 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == SMS_PERMISSION_CODE) {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 checkSmsPermission()
+                requestContactsPermission()
+                refreshStatusUi()
             } else {
                 Toast.makeText(this, "SMS permission is required", Toast.LENGTH_LONG).show()
                 checkSmsPermission()
