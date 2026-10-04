@@ -1,21 +1,32 @@
 import Foundation
 import Combine
 
+@MainActor
 class SMSSyncClient: ObservableObject {
     @Published var isConnected = false
     @Published var lastError: String?
 
     private var baseURL: String?
-    private let session: URLSession
+    private var session: URLSession?
+    private let sessionFactory: (String) -> URLSession
     private var deviceToken: String?
+    private(set) var fingerprint: String?
 
-    init(session: URLSession? = nil) {
-        self.session = session ?? URLSession(configuration: .ephemeral, delegate: NoRedirectDelegate(), delegateQueue: nil)
+    init(sessionFactory: @escaping (String) -> URLSession = PinnedSessionDelegate.session) {
+        self.sessionFactory = sessionFactory
     }
 
-    func setDeviceToken(_ token: String?) {
-        deviceToken = token
+    func configureSecurity(fingerprint: String?, deviceToken: String?) {
+        session?.invalidateAndCancel()
+        session = nil
+        self.fingerprint = fingerprint
+        self.deviceToken = deviceToken
+        if let fingerprint, PairingCode.validFingerprint(fingerprint) {
+            session = sessionFactory(fingerprint)
+        }
     }
+
+    func cancel() { session?.invalidateAndCancel() }
 
     struct SMSMessageJSON: Codable {
         let id: Int64
@@ -56,7 +67,11 @@ class SMSSyncClient: ObservableObject {
     }
 
     func configure(host: String, port: Int) {
-        baseURL = "http://\(host):\(port)"
+        var components = URLComponents()
+        components.scheme = "https"
+        components.host = host
+        components.port = port
+        baseURL = (1...65535).contains(port) ? components.url?.absoluteString : nil
     }
 
     func fetchDeviceInfo() async throws -> DeviceInfo {
@@ -76,6 +91,7 @@ class SMSSyncClient: ObservableObject {
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data("pin=\(pin)".utf8)
+        guard let session else { throw SecureConnectionError.missingIdentity }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw SyncError.invalidResponse }
         guard http.statusCode == 200 || http.statusCode == 401 else {
@@ -108,10 +124,27 @@ class SMSSyncClient: ObservableObject {
         return try JSONDecoder().decode(ContactsResponse.self, from: data)
     }
 
+    func revokePairing() async throws {
+        guard let baseURL, let url = URL(string: "\(baseURL)/api/unpair"),
+              let deviceToken, let session else { throw SyncError.unauthorized }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw SyncError.invalidResponse }
+        // A previously revoked credential is already unable to access the phone.
+        guard http.statusCode == 200 || http.statusCode == 401 else { throw SyncError.httpStatus(http.statusCode) }
+        if http.statusCode == 200 {
+            struct Revocation: Decodable { let revoked: Bool }
+            guard (try? JSONDecoder().decode(Revocation.self, from: data).revoked) == true else { throw SyncError.invalidResponse }
+        }
+    }
+
     private func authenticatedData(from url: URL) async throws -> (Data, URLResponse) {
         guard let deviceToken, !deviceToken.isEmpty else { throw SyncError.unauthorized }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
+        guard let session else { throw SecureConnectionError.missingIdentity }
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw SyncError.invalidResponse }
         if http.statusCode == 401 { throw SyncError.unauthorized }
@@ -133,15 +166,5 @@ class SMSSyncClient: ObservableObject {
             case .httpStatus(let status): return "The phone returned an error (\(status))."
             }
         }
-    }
-}
-
-// Never forward a pairing PIN or bearer credential to a redirected destination.
-private final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask,
-                    willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest,
-                    completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
     }
 }

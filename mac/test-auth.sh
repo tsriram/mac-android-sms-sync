@@ -7,6 +7,8 @@ trap 'rm -rf "$test_build_dir"' EXIT
 
 xcrun swiftc -parse-as-library \
     SMSync/Services/SMSSyncClient.swift \
+    SMSync/Services/SecureConnection.swift \
+    SMSync/Services/PairingCredentialStore.swift \
     Tests/SMSSyncClientAuthTests.swift \
     -o "$test_build_dir/auth-tests"
 "$test_build_dir/auth-tests"

@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 
+@MainActor
 class SyncViewModel: ObservableObject {
     static let shared = SyncViewModel()
 
@@ -34,6 +35,9 @@ class SyncViewModel: ObservableObject {
     private var pollTimer: Timer?
     private var isPolling = false
     private var retryWorkItem: DispatchWorkItem?
+    private var connectionRevision = UUID()
+    @Published var isPairingInProgress = false
+    @Published private(set) var isRevokingAccess = false
 
     var isConnected: Bool {
         if case .connected = connectionState { return true }
@@ -43,8 +47,9 @@ class SyncViewModel: ObservableObject {
     }
 
     init() {
-        pairingManager.checkPairingStatus()
-        syncClient.setDeviceToken(pairingManager.deviceToken)
+        do { try pairingManager.checkPairingStatus() }
+        catch { errorMessage = error.localizedDescription }
+        syncClient.configureSecurity(fingerprint: pairingManager.fingerprint, deviceToken: pairingManager.deviceToken)
 
         discovery.$discoveredDevice
             .compactMap { $0 }
@@ -58,6 +63,7 @@ class SyncViewModel: ObservableObject {
     }
 
     func startDiscovery() {
+        guard !isRevokingAccess else { return }
         // Keep the current status if we already have a device and an active
         // connection; "searching" should only appear when nothing is connected.
         if currentDevice != nil {
@@ -82,7 +88,10 @@ class SyncViewModel: ObservableObject {
     }
 
     private func connectToDevice(_ device: BonjourDiscovery.DiscoveredDevice) {
+        guard !isRevokingAccess else { return }
+        connectionRevision = UUID()
         currentDevice = device
+        syncClient.configureSecurity(fingerprint: pairingManager.fingerprint, deviceToken: pairingManager.deviceToken)
         connectionState = .discovered(device)
         deviceName = device.name
         syncClient.configure(host: device.hostName, port: device.port)
@@ -116,12 +125,16 @@ class SyncViewModel: ObservableObject {
 
     func startPairing() {
         guard currentDevice != nil else { return }
+        connectionRevision = UUID()
+        isPairingInProgress = false
         connectionState = .pairing
         pairingError = nil
         showPairingSheet = true
     }
 
     func cancelPairing() {
+        connectionRevision = UUID()
+        isPairingInProgress = false
         showPairingSheet = false
         pairingError = nil
         currentDevice = nil
@@ -129,29 +142,44 @@ class SyncViewModel: ObservableObject {
         startDiscovery()
     }
 
-    func completePairing(pin: String) {
-        showPairingSheet = false
+    func completePairing(code rawCode: String) {
+        guard !isRevokingAccess, !isPairingInProgress, let device = currentDevice else { return }
+        let code: PairingCode
+        do { code = try PairingCode(rawCode) }
+        catch { pairingError = error.localizedDescription; return }
+        isPairingInProgress = true
+        pairingError = nil
+        let revision = connectionRevision
+        let client = SMSSyncClient()
+        client.configure(host: device.hostName, port: device.port)
+        client.configureSecurity(fingerprint: code.fingerprint, deviceToken: nil)
         Task {
+            var issuedToken: String?
+            defer { client.cancel() }
             do {
-                let response = try await syncClient.initPairing(pin: pin)
-                if response.paired, let token = response.deviceToken,
-                   token.count == 64, token.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) {
-                    await MainActor.run {
-                        self.pairingManager.completePairing(
-                            deviceToken: token,
-                            deviceName: self.deviceName ?? "Unknown Device"
-                        )
-                        self.syncClient.setDeviceToken(token)
-                        self.connectAndSync()
-                    }
-                } else {
-                    await MainActor.run {
-                        self.pairingError = response.error ?? "Pairing failed"
-                        self.showPairingSheet = true
-                    }
+                let response = try await client.initPairing(pin: code.pin)
+                guard response.paired, let token = response.deviceToken,
+                      PairingCredential(deviceToken: token, fingerprint: code.fingerprint).isValid else {
+                    throw PairingFailure(message: response.error ?? "Pairing was rejected. Generate a new code on your phone.")
+                }
+                issuedToken = token
+                try await MainActor.run {
+                    guard self.connectionRevision == revision else { throw CancellationError() }
+                    try self.pairingManager.completePairing(deviceToken: token, fingerprint: code.fingerprint, deviceName: device.name)
+                    self.syncClient.configureSecurity(fingerprint: code.fingerprint, deviceToken: token)
+                    self.isPairingInProgress = false
+                    self.showPairingSheet = false
+                    self.connectAndSync()
                 }
             } catch {
+                // A canceled UI or failed Keychain write must not leave a newly issued credential active.
+                if let token = issuedToken {
+                    client.configureSecurity(fingerprint: code.fingerprint, deviceToken: token)
+                    try? await client.revokePairing()
+                }
                 await MainActor.run {
+                    guard self.connectionRevision == revision else { return }
+                    self.isPairingInProgress = false
                     self.pairingError = "Pairing failed: \(error.localizedDescription)"
                     self.showPairingSheet = true
                 }
@@ -159,13 +187,21 @@ class SyncViewModel: ObservableObject {
         }
     }
 
+    private struct PairingFailure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
     func connectAndSync() {
+        guard !isRevokingAccess, pairingManager.isPaired else { return }
         guard let device = currentDevice else { return }
         connectionState = .syncing
+        let revision = connectionRevision
 
         Task {
             do {
                 let info = try await syncClient.fetchDeviceInfo()
+                guard self.connectionRevision == revision else { return }
                 await MainActor.run {
                     self.deviceName = info.deviceName
                 }
@@ -177,13 +213,16 @@ class SyncViewModel: ObservableObject {
 
                 while hasMore {
                     let response = try await syncClient.fetchAllSMS(offset: offset, limit: limit)
+                    guard self.connectionRevision == revision else { return }
                     allMessages.append(contentsOf: response.messages)
                     hasMore = response.hasMore
                     offset += limit
                 }
 
+                guard self.connectionRevision == revision else { return }
                 let count = allMessages.count
                 await database.insertMessages(allMessages)
+                guard self.connectionRevision == revision else { return }
 
                 await MainActor.run {
                     self.messagesSynced = count
@@ -195,8 +234,9 @@ class SyncViewModel: ObservableObject {
                 startReconnectPoll()
                 await fetchContactsIfNeeded()
             } catch SMSSyncClient.SyncError.unauthorized {
-                await MainActor.run { self.requirePairing() }
+                await MainActor.run { if self.connectionRevision == revision { self.requirePairing() } }
             } catch {
+                guard self.connectionRevision == revision else { return }
                 await MainActor.run {
                     self.connectionState = .error("Sync failed: \(error.localizedDescription)")
                 }
@@ -230,25 +270,26 @@ class SyncViewModel: ObservableObject {
     }
 
     private func connectWebSocket(host: String, port: Int) {
-        guard let token = pairingManager.deviceToken else {
+        guard let token = pairingManager.deviceToken, let fingerprint = pairingManager.fingerprint else {
             requirePairing()
             return
         }
-        webSocketManager.connect(host: host, port: port, deviceToken: token, onMessage: { [weak self] message in
-            let database = self?.database
+        let revision = connectionRevision
+        webSocketManager.connect(host: host, port: port, deviceToken: token, fingerprint: fingerprint, onMessage: { [weak self] message in
             Task {
-                await database?.insertMessages([message])
+                guard let self, self.connectionRevision == revision else { return }
+                await self.database.insertMessages([message])
                 await MainActor.run {
-                    self?.messagesSynced += 1
+                    if self.connectionRevision == revision { self.messagesSynced += 1 }
                 }
             }
         }, onReconnected: { [weak self] in
-            guard let self else { return }
+            guard let self, self.connectionRevision == revision else { return }
             Task {
                 let since = self.database.latestMessageDate()
                 do {
                     let response = try await self.syncClient.fetchSMSSince(timestamp: since)
-                    guard !response.messages.isEmpty else { return }
+                    guard self.connectionRevision == revision, !response.messages.isEmpty else { return }
                     await self.database.insertMessages(response.messages)
                     await MainActor.run {
                         self.messagesSynced += response.messages.count
@@ -279,11 +320,13 @@ class SyncViewModel: ObservableObject {
     private func pollForNewMessages() async {
         guard !isPolling, currentDevice != nil else { return }
         isPolling = true
-        defer { isPolling = false }
+        let revision = connectionRevision
+        defer { if connectionRevision == revision { isPolling = false } }
 
         let since = database.latestMessageDate()
         do {
             let response = try await syncClient.fetchSMSSince(timestamp: since)
+            guard self.connectionRevision == revision else { return }
             await MainActor.run {
                 self.lastSyncDate = Date()
                 // A successful poll proves the link is alive — reflect that.
@@ -302,13 +345,16 @@ class SyncViewModel: ObservableObject {
                 }
             }
         } catch SMSSyncClient.SyncError.unauthorized {
-            await MainActor.run { self.requirePairing() }
+            await MainActor.run { if self.connectionRevision == revision { self.requirePairing() } }
         } catch {
             print("Poll failed: \(error.localizedDescription)")
         }
     }
 
     func disconnect() {
+        connectionRevision = UUID()
+        syncClient.cancel()
+        isPairingInProgress = false
         retryWorkItem?.cancel()
         retryWorkItem = nil
         webSocketManager.disconnect()
@@ -332,19 +378,51 @@ class SyncViewModel: ObservableObject {
     }
 
     private func requirePairing() {
+        connectionRevision = UUID()
         retryWorkItem?.cancel()
         retryWorkItem = nil
         webSocketManager.disconnect()
         stopReconnectPoll()
-        pairingManager.unpair()
-        syncClient.setDeviceToken(nil)
+        syncClient.configureSecurity(fingerprint: nil, deviceToken: nil)
+        do { try pairingManager.unpair() }
+        catch { connectionState = .error(error.localizedDescription); return }
         startPairing()
-        pairingError = "This Mac is no longer authorized. Show a new PIN on your phone and pair again."
+        pairingError = "This Mac is no longer authorized. Show a new pairing code on your phone."
     }
 
     func unpair() {
-        pairingManager.unpair()
-        syncClient.setDeviceToken(nil)
+        guard !isRevokingAccess else { return }
+        guard let credential = pairingManager.credential,
+              let host = currentDevice?.hostName ?? pairingManager.lastKnownHost else { return }
+        let client = SMSSyncClient()
+        client.configure(host: host, port: currentDevice?.port ?? pairingManager.lastKnownPort)
+        client.configureSecurity(fingerprint: credential.fingerprint, deviceToken: credential.deviceToken)
         disconnect()
+        isRevokingAccess = true
+        connectionState = .error("Revoking this Mac’s access…")
+        Task {
+            defer { client.cancel() }
+            do {
+                try await client.revokePairing()
+                try await MainActor.run {
+                    try self.pairingManager.unpair()
+                    self.syncClient.configureSecurity(fingerprint: nil, deviceToken: nil)
+                    self.deviceName = nil
+                    self.isRevokingAccess = false
+                    self.connectionState = .disconnected
+                }
+            } catch {
+                await MainActor.run {
+                    self.isRevokingAccess = false
+                    self.connectionState = .error("Could not finish unpairing. Keep your phone online and retry, or remove all Macs on the phone.")
+                    self.errorMessage = self.connectionStateMessage
+                }
+            }
+        }
+    }
+
+    var connectionStateMessage: String {
+        if case .error(let message) = connectionState { return message }
+        return ""
     }
 }

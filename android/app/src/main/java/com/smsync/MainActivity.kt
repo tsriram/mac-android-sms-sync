@@ -90,6 +90,17 @@ class MainActivity : AppCompatActivity() {
         btnDefaultSms.setOnClickListener { requestDefaultSmsApp() }
         findViewById<Button>(R.id.btn_pair_pin).setOnClickListener { showPairingPin() }
 
+        findViewById<Button>(R.id.btn_revoke_devices).setOnClickListener {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Remove all paired Macs?")
+                .setMessage("All Macs will lose access immediately. Pair again to resume syncing. This does not delete messages already stored on a Mac.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Remove all") { _, _ ->
+                    cardPin.visibility = android.view.View.GONE
+                    tvPin.text = ""
+                    startService(Intent(this, SmsSyncService::class.java).setAction(SmsSyncService.ACTION_REVOKE))
+                }.show()
+        }
         registerStatusReceiver()
         checkSmsPermission()
         refreshStatusUi()
@@ -274,20 +285,27 @@ class MainActivity : AppCompatActivity() {
             val prefs: SharedPreferences = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
             AuthManager(prefs).also { authManager = it }
         }
-        val pin = try {
-            manager.getActivePin() ?: manager.generatePin()
-        } catch (e: java.io.IOException) {
-            Toast.makeText(this, "Could not save pairing information. Try again.", Toast.LENGTH_LONG).show()
-            return
-        }
-        tvPin.text = pin
-        cardPin.visibility = android.view.View.VISIBLE
-        tvPinHint.text = "Open SMSync on your Mac and enter this PIN to pair."
-        Toast.makeText(
-            this,
-            "Enter this PIN in the SMSync Mac app. Expires in 2 minutes.",
-            Toast.LENGTH_LONG
-        ).show()
+        val button = findViewById<Button>(R.id.btn_pair_pin)
+        button.isEnabled = false
+        Thread {
+            try {
+                val fingerprint = TlsIdentity.fingerprint()
+                val pin = manager.getActivePin() ?: manager.generatePin()
+                val code = "SMSYNC1:$fingerprint:$pin"
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    button.isEnabled = true
+                    tvPin.text = code
+                    cardPin.visibility = android.view.View.VISIBLE
+                    tvPinHint.text = "Enter this complete code on your Mac. It verifies this phone and expires in two minutes."
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    button.isEnabled = true
+                    Toast.makeText(this, "Could not create a secure pairing code. Try again.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     private fun requestSmsPermission() {

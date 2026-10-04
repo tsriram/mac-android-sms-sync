@@ -1,66 +1,56 @@
 import Foundation
+import Combine
 
 class PairingManager: ObservableObject {
-    @Published var isPaired = false
-    @Published var pairedDeviceName: String?
-    @Published var showPairingSheet = false
-    @Published var generatedPin: String?
+    @Published private(set) var isPaired = false
+    @Published private(set) var pairedDeviceName: String?
+    private(set) var credential: PairingCredential?
 
-    private let defaults = UserDefaults.standard
-    private enum Keys {
-        static let deviceToken = "pairing.deviceToken"
-        static let deviceName = "pairing.deviceName"
-        static let deviceHost = "pairing.deviceHost"
-        static let devicePort = "pairing.devicePort"
+    private let defaults: UserDefaults
+    private let store: PairingCredentialStoring
+    init(defaults: UserDefaults = .standard, store: PairingCredentialStoring = KeychainPairingStore()) {
+        self.defaults = defaults
+        self.store = store
+        // Legacy credentials crossed plaintext connections and have no verified phone identity.
+        // Never migrate them into a trusted pairing.
+        defaults.removeObject(forKey: "pairing.deviceToken")
     }
 
-    var deviceToken: String? {
-        defaults.string(forKey: Keys.deviceToken)
-    }
-
-    var lastKnownHost: String? {
-        defaults.string(forKey: Keys.deviceHost)
-    }
-
+    var deviceToken: String? { credential?.deviceToken }
+    var fingerprint: String? { credential?.fingerprint }
+    var lastKnownHost: String? { defaults.string(forKey: "pairing.deviceHost") }
     var lastKnownPort: Int {
-        defaults.integer(forKey: Keys.devicePort) != 0 ? defaults.integer(forKey: Keys.devicePort) : 8484
+        let port = defaults.integer(forKey: "pairing.devicePort")
+        return port == 0 ? 8484 : port
     }
 
-    func generatePin() -> String {
-        let pin = String(format: "%06d", Int.random(in: 0...999999))
-        generatedPin = pin
-        return pin
-    }
-
-    func completePairing(deviceToken: String, deviceName: String) {
-        defaults.set(deviceToken, forKey: Keys.deviceToken)
-        defaults.set(deviceName, forKey: Keys.deviceName)
-        isPaired = true
+    func completePairing(deviceToken: String, fingerprint: String, deviceName: String) throws {
+        let value = PairingCredential(deviceToken: deviceToken, fingerprint: fingerprint)
+        try store.save(value)
+        credential = value
+        defaults.set(deviceName, forKey: "pairing.deviceName")
         pairedDeviceName = deviceName
-        showPairingSheet = false
-        generatedPin = nil
+        isPaired = true
     }
 
-    func checkPairingStatus() {
-        if defaults.string(forKey: Keys.deviceToken) != nil,
-           let name = defaults.string(forKey: Keys.deviceName) {
-            isPaired = true
-            pairedDeviceName = name
+    func checkPairingStatus() throws {
+        credential = try store.load()
+        isPaired = credential != nil
+        pairedDeviceName = isPaired ? defaults.string(forKey: "pairing.deviceName") : nil
+    }
+
+    func unpair() throws {
+        try store.remove()
+        credential = nil
+        isPaired = false
+        pairedDeviceName = nil
+        for key in ["pairing.deviceToken", "pairing.deviceName", "pairing.deviceHost", "pairing.devicePort"] {
+            defaults.removeObject(forKey: key)
         }
     }
 
-    func unpair() {
-        defaults.removeObject(forKey: Keys.deviceToken)
-        defaults.removeObject(forKey: Keys.deviceName)
-        defaults.removeObject(forKey: Keys.deviceHost)
-        defaults.removeObject(forKey: Keys.devicePort)
-        isPaired = false
-        pairedDeviceName = nil
-        generatedPin = nil
-    }
-
     func saveLastKnown(host: String, port: Int) {
-        defaults.set(host, forKey: Keys.deviceHost)
-        defaults.set(port, forKey: Keys.devicePort)
+        defaults.set(host, forKey: "pairing.deviceHost")
+        defaults.set(port, forKey: "pairing.devicePort")
     }
 }

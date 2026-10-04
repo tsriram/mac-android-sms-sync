@@ -8,7 +8,7 @@ import java.util.Locale
 
 class AuthManager(private val prefs: SharedPreferences) {
     companion object {
-        private const val PREF_TOKEN_HASHES = "paired_token_hashes_v1"
+        private const val PREF_TOKEN_HASHES = "paired_token_hashes_v2"
         private const val PREF_CURRENT_PIN = "current_pin"
         private const val PREF_PIN_EXPIRY = "pin_expiry"
         private const val PREF_PIN_ATTEMPTS = "pin_attempts"
@@ -23,6 +23,8 @@ class AuthManager(private val prefs: SharedPreferences) {
     fun generatePin(): String = synchronized(lock) {
         val pin = String.format(Locale.US, "%06d", secureRandom.nextInt(1_000_000))
         persist(prefs.edit()
+            .putInt("auth_version", 2)
+            .remove("paired_token_hashes_v1")
             .putString(PREF_CURRENT_PIN, pin)
             .putLong(PREF_PIN_EXPIRY, System.currentTimeMillis() + PIN_EXPIRY_MS)
             .putInt(PREF_PIN_ATTEMPTS, 0))
@@ -30,6 +32,7 @@ class AuthManager(private val prefs: SharedPreferences) {
     }
 
     fun getActivePin(): String? = synchronized(lock) {
+        if (prefs.getInt("auth_version", 0) != 2) return@synchronized null
         if (System.currentTimeMillis() >= prefs.getLong(PREF_PIN_EXPIRY, 0) ||
             prefs.getInt(PREF_PIN_ATTEMPTS, 0) >= MAX_PIN_ATTEMPTS) return@synchronized null
         return@synchronized prefs.getString(PREF_CURRENT_PIN, null)
@@ -66,6 +69,25 @@ class AuthManager(private val prefs: SharedPreferences) {
         return@synchronized prefs.getStringSet(PREF_TOKEN_HASHES, emptySet())!!.any {
             MessageDigest.isEqual(it.toByteArray(Charsets.UTF_8), candidate)
         }
+    }
+
+    // Serialize connection admission against revocation. Never do blocking I/O in action.
+    fun withAuthorization(header: String?, action: () -> Unit): Boolean = synchronized(lock) {
+        if (!isAuthorized(header)) return@synchronized false
+        action()
+        true
+    }
+
+    fun revoke(header: String?) = synchronized(lock) {
+        if (!isAuthorized(header)) return@synchronized
+        val hashes = prefs.getStringSet(PREF_TOKEN_HASHES, emptySet())!!.toMutableSet()
+        hashes.remove(hash(header!!.substringAfter(' ')))
+        persist(prefs.edit().putStringSet(PREF_TOKEN_HASHES, hashes))
+    }
+
+    fun revokeAll() = synchronized(lock) {
+        persist(prefs.edit().remove(PREF_TOKEN_HASHES).remove(PREF_CURRENT_PIN)
+            .remove(PREF_PIN_EXPIRY).remove(PREF_PIN_ATTEMPTS))
     }
 
     private fun hash(token: String): String = MessageDigest.getInstance("SHA-256")

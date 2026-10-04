@@ -4,12 +4,17 @@ struct MenuBarView: View {
     @ObservedObject var viewModel: SyncViewModel
     @State private var manualIP = ""
     @State private var confirmClearCache = false
+    @State private var confirmUnpair = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             header
 
             statusCard
+
+            if !viewModel.connectionStateMessage.isEmpty {
+                Text(viewModel.connectionStateMessage).font(.caption).foregroundStyle(.secondary)
+            }
 
             statsCard
 
@@ -55,6 +60,9 @@ struct MenuBarView: View {
                 actionRow(title: "Open Full Window", symbol: "macwindow") {
                     openMainWindow()
                 }
+                actionRow(title: "Unpair Phone…", symbol: "link.badge.minus", disabled: viewModel.deviceName == nil || viewModel.isRevokingAccess) {
+                    confirmUnpair = true
+                }
                 actionRow(title: "Clear Local Cache…", symbol: "trash") {
                     confirmClearCache = true
                 }
@@ -66,6 +74,12 @@ struct MenuBarView: View {
         }
         .padding(14)
         .frame(width: 300)
+        .confirmationDialog("Revoke this Mac’s access to your phone?", isPresented: $confirmUnpair) {
+            Button("Unpair Phone", role: .destructive) { viewModel.unpair() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your phone must be online. Existing local messages remain until you clear the cache.")
+        }
         .alert("Clear Local Cache?", isPresented: $confirmClearCache) {
             Button("Clear Cache", role: .destructive) {
                 SMSDatabase.shared.clearCache()
@@ -251,61 +265,6 @@ struct MenuBarView: View {
 
     struct MenuBarPairingView: View {
         @ObservedObject var viewModel: SyncViewModel
-        @State private var enteredPin = ""
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: "link.badge.plus")
-                        .foregroundStyle(.blue)
-                    Text("Pair with phone")
-                        .font(.system(size: 13, weight: .semibold))
-                }
-
-                if let error = viewModel.pairingError {
-                    Text(error)
-                        .foregroundColor(.red)
-                        .font(.caption)
-                }
-
-                Text("Enter the 6-digit PIN shown on your phone:")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                HStack(spacing: 8) {
-                    TextField("PIN", text: $enteredPin)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 16, weight: .bold, design: .monospaced))
-                        .multilineTextAlignment(.center)
-                        .onChange(of: enteredPin) { newValue in
-                            enteredPin = String(newValue.filter { $0.isNumber }.prefix(6))
-                        }
-                    Button("Pair") {
-                        viewModel.completePairing(pin: enteredPin)
-                    }
-                    .disabled(enteredPin.count != 6)
-                    .controlSize(.small)
-                }
-
-                HStack {
-                    Text("PIN expires in 2 minutes.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Cancel") {
-                        viewModel.cancelPairing()
-                    }
-                    .font(.caption)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
-                }
-            }
-            .padding(10)
-            .background(Color(nsColor: .controlBackgroundColor).opacity(0.6), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.06), lineWidth: 1)
-            )
-        }
+        var body: some View { PairingForm(viewModel: viewModel).padding(10) }
     }
 }

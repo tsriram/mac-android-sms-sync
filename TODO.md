@@ -5,7 +5,7 @@ Source: implementation review, 2026-10-03. Work through these items in order, on
 ## P0 — Before distributing to other people
 
 - [x] 1. Enforce pairing and authorization. Remove remotely readable PINs; persist paired credentials; authenticate SMS, contacts, device information, and WebSocket access; have the Mac send its credential. Reject missing/invalid credentials. Implemented with 11 Android and 5 Mac regression checks; physical-device validation remains in the release checklist.
-- [ ] 2. Secure transport and device identity. Use an established secure pairing protocol, encrypted authenticated connections, persistent device identities, Keychain/Keystore-backed credential protection, pairing attempt limits, and revocation. Remove sensitive logging.
+- [x] 2. Secure transport and device identity. Implemented platform TLS with out-of-band certificate pinning, persistent Android Keystore identity, Mac Keychain pairing records, legacy credential/PIN rejection, attempt limits, and revocation from both apps. Verified by 14 Android unit tests, a real Keystore/TLS/live-revocation emulator test, 5 Mac request checks, and 8 Mac security scenarios. See `SECURITY.md`; physical-device and signed-release validation remain release gates.
 - [ ] 3. Resolve Android distribution and permissions. Target the required Android API, prepare the Google Play cross-device SMS permission declaration if using Play, and remove the incomplete default-SMS-app path. Store approval remains an external release dependency.
 - [ ] 4. Redesign Android background operation. Choose a supported service strategy; handle timeouts, process death, permission revocation, network changes, startup failures, and complete service shutdown. Validate on physical devices.
 - [ ] 5. Make sync resumable and loss-resistant. Stable pagination, durable per-device checkpoints, millisecond timestamps, updates/deletions, equal-timestamp handling, reconciliation, and interrupted-sync recovery.
@@ -24,7 +24,7 @@ Source: implementation review, 2026-10-03. Work through these items in order, on
 ## P1 — Finished user experience
 
 - [ ] 14. Guided onboarding. Explain scope, stage required/optional permissions, handle denials, select/verify a phone, show initial progress, and keep offline history accessible.
-- [ ] 15. Unified pairing UX. Shared cancellation and state, device names, PIN expiry/regeneration, progress, actionable errors, and success confirmation.
+- [ ] 15. Unified pairing UX. Shared cancellation and state, device names, PIN expiry/regeneration, progress, actionable errors, and success confirmation. Item 2 introduced one shared Mac pairing form; improve transfer of the full identity-bearing code (for example, QR scanning) and validate the flow with users.
 - [ ] 16. Correct conversation behavior. Stable group IDs, correct day boundaries, local read state, scroll preservation, and sensible new-message following.
 - [ ] 17. Message interactions and OTPs. Fix OTP capture groups; add text selection, copying, links, keyboard actions, and full-history search with navigation to results.
 - [ ] 18. Mac lifecycle and settings. Reliable window reopening, connected Settings scene, launch-at-login, paired-device management, pause/resume, notification/privacy controls, and useful menu-bar access.

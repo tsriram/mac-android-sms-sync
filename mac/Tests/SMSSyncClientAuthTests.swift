@@ -11,6 +11,7 @@ private func expect(_ condition: Bool, _ message: String) throws {
 }
 
 @main
+@MainActor
 private struct AuthTests {
     static func main() async throws {
         let tests: [(String, (SMSSyncClient) async throws -> Void)] = [
@@ -23,10 +24,10 @@ private struct AuthTests {
         for (name, test) in tests {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [StubProtocol.self]
-            let session = URLSession(configuration: configuration)
-            defer { session.invalidateAndCancel(); StubProtocol.handler = nil }
-            let client = SMSSyncClient(session: session)
+            let client = SMSSyncClient(sessionFactory: { _ in URLSession(configuration: configuration) })
+            defer { client.cancel(); StubProtocol.handler = nil }
             client.configure(host: "phone.local", port: 8484)
+            client.configureSecurity(fingerprint: token, deviceToken: nil)
             try await test(client)
             print("PASS: \(name)")
         }
@@ -36,7 +37,7 @@ private struct AuthTests {
     static let token = String(repeating: "a", count: 64)
 
     static func protectedRequests(_ client: SMSSyncClient) async throws {
-        client.setDeviceToken(token)
+        client.configureSecurity(fingerprint: token, deviceToken: token)
         StubProtocol.handler = { request in
             try expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)", "Missing bearer header")
             try expect(!request.url!.absoluteString.contains(token), "Credential leaked into URL")
@@ -62,7 +63,7 @@ private struct AuthTests {
     }
 
     static func unauthorizedResponse(_ client: SMSSyncClient) async throws {
-        client.setDeviceToken(token)
+        client.configureSecurity(fingerprint: token, deviceToken: token)
         StubProtocol.handler = { _ in (401, #"{"error":"Pair again"}"#) }
         do {
             _ = try await client.fetchAllSMS()
@@ -71,7 +72,7 @@ private struct AuthTests {
     }
 
     static func pairingRequest(_ client: SMSSyncClient) async throws {
-        client.setDeviceToken(token)
+        client.configureSecurity(fingerprint: token, deviceToken: token)
         StubProtocol.handler = { request in
             try expect(request.httpMethod == "POST", "Pairing must use POST")
             try expect(request.url?.path == "/api/pair" && request.url?.query == nil, "PIN must not appear in URL")

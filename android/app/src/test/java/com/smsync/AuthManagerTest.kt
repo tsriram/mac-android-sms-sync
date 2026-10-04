@@ -7,6 +7,32 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
 class AuthManagerTest {
+    @Test fun legacyPlaintextEraCredentialsAreRejected() {
+        val prefs = MemoryPreferences()
+        val token = "a".repeat(64)
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(token.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        prefs.edit().putStringSet("paired_token_hashes_v1", mutableSetOf(hash)).commit()
+        assertFalse(AuthManager(prefs).isAuthorized("Bearer $token"))
+        prefs.edit().putString("current_pin", "123456").putLong("pin_expiry", Long.MAX_VALUE).commit()
+        assertNull(AuthManager(prefs).pair("123456"))
+    }
+
+    @Test fun revocationPersistsAndCannotAuthorizeLiveDelivery() {
+        val prefs = MemoryPreferences()
+        val auth = AuthManager(prefs)
+        val first = auth.pair(auth.generatePin())!!
+        val second = auth.pair(auth.generatePin())!!
+        auth.revoke("Bearer $first")
+        val restored = AuthManager(prefs)
+        assertFalse(restored.withAuthorization("Bearer $first") { fail("Revoked event delivered") })
+        assertTrue(restored.isAuthorized("Bearer $second"))
+        val unusedPin = auth.generatePin()
+        auth.revokeAll()
+        assertFalse(restored.isAuthorized("Bearer $second"))
+        assertNull(restored.pair(unusedPin))
+    }
+
     @Test fun pairingPersistsOnlyTokenHashAndConsumesPin() {
         val prefs = MemoryPreferences()
         val auth = AuthManager(prefs)

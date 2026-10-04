@@ -18,49 +18,47 @@ struct ContentView: View {
 
 struct PairingView: View {
     @ObservedObject var viewModel: SyncViewModel
-    @State private var enteredPin = ""
-    @Environment(\.dismiss) var dismiss
+    var body: some View {
+        PairingForm(viewModel: viewModel)
+            .padding(24)
+            .frame(width: 360)
+            .interactiveDismissDisabled(viewModel.isPairingInProgress)
+    }
+}
+
+struct PairingForm: View {
+    @ObservedObject var viewModel: SyncViewModel
+    @State private var code = ""
 
     var body: some View {
-        VStack(spacing: 20) {
-            Text("Pair with Android")
-                .font(.title2)
-
-            if let error = viewModel.pairingError {
-                Text(error)
-                    .foregroundColor(.red)
-                    .font(.caption)
-            }
-
-            Text("Enter the 6-digit PIN shown on your phone:")
-                .foregroundStyle(.secondary)
-
-            TextField("PIN", text: $enteredPin)
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Pair securely with your phone").font(.headline)
+            Text("On your phone, tap Show Pairing Code. Enter the complete code here to verify its identity.")
+                .font(.caption).foregroundStyle(.secondary)
+            SecureField("SMSYNC1:…", text: $code)
                 .textFieldStyle(.roundedBorder)
-                .font(.system(size: 32, weight: .bold, design: .monospaced))
-                .multilineTextAlignment(.center)
-                .frame(width: 220)
-                .onChange(of: enteredPin) { newValue in
-                    enteredPin = String(newValue.filter { $0.isNumber }.prefix(6))
-                }
-
-            Text("Keep the SMSync app open on your phone.\nThe PIN expires after 2 minutes.")
-                .foregroundStyle(.secondary)
-                .font(.caption)
-                .multilineTextAlignment(.center)
-
+                .accessibilityLabel("Pairing code from your phone")
+                .disabled(viewModel.isPairingInProgress)
+                .onSubmit { pair() }
+            if let error = viewModel.pairingError {
+                Text(error).font(.caption).foregroundStyle(.red)
+            }
+            Text("Use only the code displayed by SMSync on your phone. It expires in two minutes.")
+                .font(.caption).foregroundStyle(.secondary)
             HStack {
-                Button("Cancel") {
-                    dismiss()
-                }
-                Button("Pair") {
-                    viewModel.completePairing(pin: enteredPin)
-                }
-                .disabled(enteredPin.count != 6)
-                .keyboardShortcut(.defaultAction)
+                Button("Cancel") { code = ""; viewModel.cancelPairing() }
+                Spacer()
+                if viewModel.isPairingInProgress { ProgressView().controlSize(.small) }
+                Button("Pair") { pair() }
+                    .disabled((try? PairingCode(code)) == nil || viewModel.isPairingInProgress)
+                    .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(32)
-        .frame(width: 350)
+    }
+
+    private func pair() {
+        guard (try? PairingCode(code)) != nil else { return }
+        viewModel.completePairing(code: code)
+        code = ""
     }
 }

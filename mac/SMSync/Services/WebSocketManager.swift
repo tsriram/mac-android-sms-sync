@@ -12,17 +12,19 @@ class WebSocketManager: ObservableObject {
     private var pingTimer: DispatchSourceTimer?
     private var hasConnectedOnce = false
     private var deviceToken: String?
+    private var fingerprint: String?
 
     private(set) var host: String?
     private(set) var port: Int?
 
-    func connect(host: String, port: Int, deviceToken: String,
+    func connect(host: String, port: Int, deviceToken: String, fingerprint: String,
                  onMessage: @escaping (SMSSyncClient.SMSMessageJSON) -> Void,
                  onReconnected: (() -> Void)? = nil) {
         disconnectInternal()
         onMessageReceived = onMessage
         self.onReconnected = onReconnected
         self.deviceToken = deviceToken
+        self.fingerprint = fingerprint
         self.host = host
         self.port = port
         hasConnectedOnce = false
@@ -30,11 +32,17 @@ class WebSocketManager: ObservableObject {
     }
 
     private func openSocket(host: String, port: Int) {
-        guard let deviceToken, !deviceToken.isEmpty,
-              let url = URL(string: "ws://\(host):\(port)/ws") else { return }
+        guard let deviceToken, let fingerprint, PairingCode.validFingerprint(fingerprint) else { return }
+        var components = URLComponents()
+        components.scheme = "wss"
+        components.host = host
+        components.port = port
+        components.path = "/ws"
+        guard let url = components.url else { return }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
-        session = URLSession(configuration: .default)
+        session?.invalidateAndCancel()
+        session = PinnedSessionDelegate.session(fingerprint: fingerprint)
         webSocketTask = session?.webSocketTask(with: request)
         webSocketTask?.resume()
         isConnected = true
@@ -49,6 +57,7 @@ class WebSocketManager: ObservableObject {
     func disconnect() {
         disconnectInternal()
         deviceToken = nil
+        fingerprint = nil
         host = nil
         port = nil
     }
@@ -60,13 +69,15 @@ class WebSocketManager: ObservableObject {
         pingTimer = nil
         webSocketTask?.cancel(with: .goingAway, reason: nil)
         webSocketTask = nil
+        session?.invalidateAndCancel()
         session = nil
         isConnected = false
     }
 
     private func listenForMessages() {
-        webSocketTask?.receive { [weak self] result in
-            guard let self else { return }
+        guard let task = webSocketTask else { return }
+        task.receive { [weak self] result in
+            guard let self, self.webSocketTask === task else { return }
             switch result {
             case .success(let message):
                 switch message {

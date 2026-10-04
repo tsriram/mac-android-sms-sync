@@ -18,7 +18,7 @@ class LocalServer(
     private val onSyncPerformed: () -> Unit = {}
 ) : NanoWSD(8484) {
 
-    private val wsClients = mutableSetOf<SmsWebSocket>()
+    private val wsClients = java.util.concurrent.CopyOnWriteArraySet<SmsWebSocket>()
     private val handler by lazy { Handler(Looper.getMainLooper()) }
 
     override fun serve(session: IHTTPSession): NanoHTTPD.Response {
@@ -43,12 +43,24 @@ class LocalServer(
             }
         }
 
-        if (uri !in setOf("/api/info", "/api/sms", "/api/contacts", "/ws")) {
+        if (uri !in setOf("/api/info", "/api/sms", "/api/contacts", "/api/unpair", "/ws")) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
         }
         if (!authManager.isAuthorized(session.headers["authorization"])) {
             return jsonResponse(JSONObject().put("error", "Pair this Mac with the phone to continue"), Response.Status.UNAUTHORIZED)
                 .also { it.addHeader("WWW-Authenticate", "Bearer") }
+        }
+        if (uri == "/api/unpair") {
+            if (session.method != Method.POST) {
+                return jsonResponse(JSONObject().put("error", "Use POST"), Response.Status.METHOD_NOT_ALLOWED)
+            }
+            return try {
+                authManager.revoke(session.headers["authorization"])
+                closeRevokedClients()
+                jsonResponse(JSONObject().put("revoked", true))
+            } catch (e: IOException) {
+                jsonResponse(JSONObject().put("error", "Could not revoke access"), Response.Status.INTERNAL_ERROR)
+            }
         }
         if (session.method != Method.GET) {
             return jsonResponse(JSONObject().put("error", "Use GET"), Response.Status.METHOD_NOT_ALLOWED)
@@ -161,25 +173,42 @@ class LocalServer(
             })
         }
         val messageStr = json.toString()
-        val iterator = wsClients.iterator()
-        while (iterator.hasNext()) {
-            val client = iterator.next()
+        for (client in wsClients) {
             try {
-                client.send(messageStr)
+                if (!authManager.isAuthorized(client.authorization)) {
+                    client.close(NanoWSD.WebSocketFrame.CloseCode.PolicyViolation, "Pairing revoked", false)
+                    wsClients.remove(client)
+                } else {
+                    // Bytes admitted before revocation may already be in flight.
+                    client.send(messageStr)
+                }
             } catch (e: Exception) {
-                iterator.remove()
+                wsClients.remove(client)
+                runCatching { client.close(NanoWSD.WebSocketFrame.CloseCode.InternalServerError, "Connection closed", false) }
             }
+        }
+    }
+
+    fun closeRevokedClients() {
+        wsClients.filter { !authManager.isAuthorized(it.authorization) }.forEach { client ->
+            wsClients.remove(client)
+            runCatching { client.close(NanoWSD.WebSocketFrame.CloseCode.PolicyViolation, "Pairing revoked", false) }
         }
     }
 
     @Throws(IOException::class)
     fun startServer() {
+        makeSecure(TlsIdentity.socketFactory(), null)
         start(NanoHTTPD.SOCKET_READ_TIMEOUT, false)
     }
 
     inner class SmsWebSocket(handshake: IHTTPSession) : NanoWSD.WebSocket(handshake) {
+        val authorization = handshake.headers["authorization"]
         override fun onOpen() {
-            wsClients.add(this)
+            if (!authManager.withAuthorization(authorization) { wsClients.add(this) }) {
+                close(NanoWSD.WebSocketFrame.CloseCode.PolicyViolation, "Pairing revoked", false)
+                return
+            }
             handler.post { onClientConnected() }
         }
 

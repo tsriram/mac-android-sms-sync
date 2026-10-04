@@ -23,12 +23,21 @@ class LocalServerAuthTest {
     }
 
     @Test fun allSensitiveRoutesRejectMissingAndUnknownCredentialsBeforeReadingData() {
-        for (path in listOf("/api/info", "/api/sms", "/api/contacts", "/ws")) {
+        for (path in listOf("/api/info", "/api/sms", "/api/contacts", "/api/unpair", "/ws")) {
             for (token in listOf(null, "a".repeat(64))) {
                 assertEquals(NanoHTTPD.Response.Status.UNAUTHORIZED, server.serve(request(path, token)).status)
             }
         }
         verifyNoInteractions(sms, contacts)
+    }
+
+    @Test fun unpairEndpointRevokesOnlyTheCallingCredential() {
+        val first = auth.pair(auth.generatePin())!!
+        val second = auth.pair(auth.generatePin())!!
+        assertEquals(NanoHTTPD.Response.Status.METHOD_NOT_ALLOWED, server.serve(request("/api/unpair", first)).status)
+        assertEquals(NanoHTTPD.Response.Status.OK, server.serve(request("/api/unpair", first, NanoHTTPD.Method.POST)).status)
+        assertEquals(NanoHTTPD.Response.Status.UNAUTHORIZED, server.serve(request("/api/info", first)).status)
+        assertTrue(auth.isAuthorized("Bearer $second"))
     }
 
     @Test fun pinCannotBeReadOrGeneratedRemotelyAndGetPairingIsRejected() {

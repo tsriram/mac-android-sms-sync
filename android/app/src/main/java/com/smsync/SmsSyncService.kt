@@ -29,6 +29,7 @@ class SmsSyncService : Service() {
         private const val PREFS_NAME = "smsync_prefs"
 
         const val ACTION_START = "com.smsync.action.START_SERVER"
+        const val ACTION_REVOKE = "com.smsync.action.REVOKE_PAIRINGS"
         const val ACTION_STOP = "com.smsync.action.STOP_SERVER"
 
         const val ACTION_STATUS = "com.smsync.action.STATUS"
@@ -68,6 +69,18 @@ class SmsSyncService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
 
+        if (action == ACTION_REVOKE) {
+            try {
+                AuthManager(getSharedPreferences(PREFS_NAME, MODE_PRIVATE)).revokeAll()
+                localServer?.closeRevokedClients()
+                isClientConnected = false
+                setStatus("Access revoked. Pair your Mac again to resume sync.")
+            } catch (e: java.io.IOException) {
+                setStatus("Could not revoke access. Try again.")
+            }
+            if (localServer == null) stopSelf() else updateNotification()
+            return if (localServer == null) START_NOT_STICKY else START_STICKY
+        }
         if (action == ACTION_STOP) {
             stopServer()
             return START_NOT_STICKY

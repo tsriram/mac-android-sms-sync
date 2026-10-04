@@ -5,12 +5,12 @@ Sync SMS messages from your Android phone to your Mac over local WiFi.
 ## How It Works
 
 ```
-┌──────────────────┐       WiFi (mDNS + HTTP/WS)        ┌──────────────────┐
+┌──────────────────┐       WiFi (mDNS + HTTPS/WSS)        ┌──────────────────┐
 │   Android App    │ ◄─────────────────────────────────► │    Mac App       │
-│   (Kotlin)       │       JSON over HTTP/WebSocket      │   (Swift/SwiftUI)│
+│   (Kotlin)       │       JSON over HTTPS/WebSocket      │   (Swift/SwiftUI)│
 │                  │                                     │                  │
 │ • READ_SMS       │  1. mDNS advertise (_smsync._tcp.)  │ • Bonjour discover│
-│ • HTTP server    │  2. Mac connects + PIN auth          │ • CoreData store │
+│ • HTTP server    │  2. Mac verifies phone + pairs          │ • CoreData store │
 │ • ContentObserver│  3. Batch sync all SMS              │ • Contact lookup  │
 │ • mDNS broadcast │  4. Push new SMS via WebSocket      │ • Menu bar + Win  │
 └──────────────────┘                                     └──────────────────┘
@@ -65,7 +65,7 @@ mac-android-sms-sync/
 3. Press Cmd+R to build and run
 4. The app will appear in the menu bar
 5. Click the icon → "Pair Device"
-6. Enter the PIN shown on your Android app
+6. Tap "Show Pairing Code" in the Android app, then enter the complete code in the Mac app. The code verifies the phone’s identity and expires after two minutes.
 
 ## Usage
 
@@ -81,13 +81,17 @@ mac-android-sms-sync/
 - End-to-end: Android ↔ Mac direct connection
 - No analytics, no tracking
 
-## Development security status
+## Connection security
 
-Messages, contacts, device information, and WebSocket connections require a paired credential. Generate the PIN inside the Android app; it expires after two minutes and locks after five failed attempts. The phone stores credential hashes and never serves the PIN over the network.
+Messages, contacts, device information, and live events require a paired credential over TLS 1.2 or newer. The Android identity key stays in Android Keystore; the Mac stores its credential and the verified certificate fingerprint together in Keychain. No HTTP/WS fallback is provided.
 
-Update both apps together and pair again when upgrading from the original prototype: its tokens were never registered by the phone. The Mac prompts for a new pairing when the phone rejects its credential.
+Tap **Show Pairing Code** on your phone and enter the complete `SMSYNC1:…` code on the Mac. The code contains the phone’s full certificate fingerprint and a two-minute, single-use PIN. Only use a code obtained directly from your phone or through a trusted transfer. The Mac checks the fingerprint before sending the PIN or any credential. Five incorrect PIN attempts require generating a new code on the phone.
 
-Transport still uses HTTP/WebSocket without encryption, and the Mac credential is currently stored in UserDefaults. Encrypted transport, verified device identities, secure credential storage, and revocation are the next security milestone in `TODO.md`. The current development build is not ready for public distribution.
+Update both apps together and pair again after upgrading from the plaintext prototype. Old credentials and old PINs are intentionally rejected; the Mac removes its legacy UserDefaults token. A changed or reinstalled phone also needs explicit pairing again.
+
+To revoke access, choose **Unpair Phone…** in the Mac menu bar while the phone is online, or **Remove All Paired Macs** on Android. Revocation rejects further access and closes live connections; it cannot retract data already received or in flight. Stored message history stays on the Mac until you clear it.
+
+See [SECURITY.md](SECURITY.md) for the trust model and validation details. Public-release work remains tracked in [TODO.md](TODO.md).
 
 ## Authorization regression checks
 
@@ -103,7 +107,15 @@ With Apple's Command Line Tools installed (the focused Mac checks do not require
 ```sh
 cd mac
 bash test-auth.sh
+bash test-security.sh
 swift build
+```
+
+The security suite uses temporary loopback HTTPS/WSS fixtures and creates/removes only its own uniquely named Keychain item. To exercise Android Keystore, TLS 1.2, live WebSocket revocation, and plaintext rejection on a connected test emulator:
+
+```sh
+cd android
+./gradlew :app:connectedDebugAndroidTest
 ```
 
 ## License
