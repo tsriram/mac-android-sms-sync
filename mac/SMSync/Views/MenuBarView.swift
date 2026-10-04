@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MenuBarView: View {
+    @ObservedObject private var database = SMSDatabase.shared
     @ObservedObject var viewModel: SyncViewModel
     @State private var manualIP = ""
     @State private var confirmClearCache = false
@@ -10,9 +11,11 @@ struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 14) {
             header
 
+            StorageStatusView(viewModel: viewModel)
+
             statusCard
 
-            if !viewModel.connectionStateMessage.isEmpty {
+            if database.storageError == nil && !viewModel.connectionStateMessage.isEmpty {
                 Text(viewModel.connectionStateMessage).font(.caption).foregroundStyle(.secondary)
             }
 
@@ -63,7 +66,7 @@ struct MenuBarView: View {
                 actionRow(title: "Unpair Phone…", symbol: "link.badge.minus", disabled: viewModel.deviceName == nil || viewModel.isRevokingAccess) {
                     confirmUnpair = true
                 }
-                actionRow(title: "Clear Local Cache…", symbol: "trash") {
+                actionRow(title: viewModel.isClearingHistory ? "Clearing history…" : "Clear Local Cache…", symbol: "trash", disabled: !database.isReady || viewModel.isClearingHistory) {
                     confirmClearCache = true
                 }
                 actionRow(title: "Quit SMSync", symbol: "power") {
@@ -82,8 +85,7 @@ struct MenuBarView: View {
         }
         .alert("Clear Local Cache?", isPresented: $confirmClearCache) {
             Button("Clear Cache", role: .destructive) {
-                viewModel.resetAfterCacheClear()
-                SMSDatabase.shared.clearCache()
+                viewModel.clearLocalHistory()
             }
             Button("Cancel", role: .cancel) {}
         } message: {

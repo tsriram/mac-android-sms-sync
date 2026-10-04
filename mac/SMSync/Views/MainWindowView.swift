@@ -25,6 +25,7 @@ struct MainWindowView: View {
                 EmptyConversationView()
             }
         }
+        .safeAreaInset(edge: .top) { StorageStatusView(viewModel: viewModel).padding(.horizontal) }
         .frame(minWidth: 800, minHeight: 500)
     }
 }

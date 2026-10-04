@@ -27,10 +27,10 @@ Every poll currently scans history in pages. This favors correctness but needs t
 
 ## Existing installations
 
-The Mac adds optional phone identity and checkpoint attributes. It retains the original programmatic Core Data model, infers a mapping, migrates to a temporary store, and replaces the old store only after migration succeeds. Unrecognized schemas or migration errors stop loading rather than silently reset data. General store-error recovery remains TODO item 6. [Apple inferred mapping API](https://developer.apple.com/documentation/coredata/nsmappingmodel/inferredmappingmodel%28forsourcemodel%3Adestinationmodel%3A%29)
+The Mac retains the original programmatic models and migrates through temporary stores before installing schema 3 uniqueness constraints. Unrecognized schemas or migration errors show a recovery notice rather than silently reset data. See [persistence and recovery](PERSISTENCE.md) for the current migration path and runtime validation still required. [Apple inferred mapping API](https://developer.apple.com/documentation/coredata/nsmappingmodel/inferredmappingmodel%28forsourcemodel%3Adestinationmodel%3A%29)
 
 Existing messages have no trustworthy phone identity. They remain separate, labeled **Archived**, and are not deleted or assigned to the currently paired phone by reconciliation. Freshly downloaded history can therefore appear alongside an archived copy. Clear Local Cache explicitly removes all local history and checkpoints; the phone is unchanged. Legacy timestamps already truncated by earlier versions cannot be repaired in archived rows; newly imported messages retain millisecond precision.
 
 ## Validation status
 
-Both application builds compile. No tests or runtime migration/recovery scenarios were run for this change. Release validation still needs interrupted pages and saves, provider failures, tied timestamps, concurrent edits/deletions, provider reset/empty history, multiple phone identities, legacy-store migration, and large-history behavior. Items 6 and 7 retain the remaining database constraints, failure UX, and cancellation audit.
+Both application builds compile. No tests or runtime migration/recovery scenarios were run for this change. Release validation still needs interrupted pages and saves, provider failures, tied timestamps, concurrent edits/deletions, provider reset/empty history, multiple phone identities, legacy-store migration, and large-history behavior. Item 6 tracks the remaining runtime persistence validation; item 7 tracks the full cancellation audit.

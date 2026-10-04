@@ -2,73 +2,176 @@ import Foundation
 import CommonCrypto
 import CoreData
 
+@MainActor
 class SMSDatabase: ObservableObject {
     static let shared = SMSDatabase()
 
-    private let container: NSPersistentContainer
-    private let syncContext: NSManagedObjectContext
-
+    private var container: NSPersistentContainer?
+    private var syncContext: NSManagedObjectContext?
+    @Published private(set) var isOpening = false
+    @Published private(set) var isReady = false
+    @Published private(set) var storageError: String?
     @Published var conversations: [Conversation] = []
 
-    init() {
-        let container = NSPersistentContainer(
-            name: "SMSync",
-            managedObjectModel: Self.makeModel()
-        )
-
-        if let storeURL = SMSDatabase.storeURL {
-            do { try Self.migrateLegacyStore(at: storeURL, to: container.managedObjectModel) }
-            catch { fatalError("Could not migrate SMS history; original store retained: \(error)") }
-            let description = NSPersistentStoreDescription(url: storeURL)
-            container.persistentStoreDescriptions = [description]
-        }
-
-        container.loadPersistentStores { _, error in
-            if let error = error {
-                fatalError("Failed to load Core Data stack: \(error)")
-            }
-        }
-        self.container = container
-        self.syncContext = container.newBackgroundContext()
-        container.viewContext.automaticallyMergesChangesFromParent = true
+    struct StorageFailure: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
     }
 
-    // Retain the exact original programmatic model: Core Data cannot discover it in a .mom bundle.
-    private static func migrateLegacyStore(at url: URL, to destination: NSManagedObjectModel) throws {
+    init() { Task { await retryOpen() } }
+
+    func retryOpen() async {
+        guard !isOpening else { return }
+        isOpening = true
+        isReady = false
+        defer { isOpening = false }
+        do {
+            if container == nil {
+                let loaded = try await Task.detached(priority: .userInitiated) { try Self.openStore() }.value
+                container = loaded
+                syncContext = loaded.newBackgroundContext()
+                // Conflicts must fail the whole transaction, including its checkpoint.
+                syncContext?.mergePolicy = NSErrorMergePolicy
+                loaded.viewContext.automaticallyMergesChangesFromParent = true
+            }
+            container?.viewContext.reset()
+            conversations = try fetchConversations()
+            storageError = nil
+            isReady = true
+        } catch {
+            reportFailure(error, operation: "open")
+        }
+    }
+
+    private func writer() throws -> NSManagedObjectContext {
+        guard isReady, let context = syncContext else {
+            throw StorageFailure(message: storageError ?? "Local history is still opening. Please wait.")
+        }
+        return context
+    }
+
+    private func reportFailure(_ error: Error, operation: String) {
+        isReady = false
+        storageError = (error as? StorageFailure)?.message ??
+            "Could not \(operation) local history. Check disk space and access to the data folder, then retry."
+    }
+
+    nonisolated static var storeURL: URL? {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("SMSync", isDirectory: true).appendingPathComponent("SMSync.sqlite")
+    }
+
+    private nonisolated static func openStore() throws -> NSPersistentContainer {
+        guard let url = storeURL else { throw StorageFailure(message: "The local data folder is unavailable.") }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let model = makeModel(version: 3)
+        try migrateStore(at: url, to: model)
+        return try loadStore(at: url, model: model)
+    }
+
+    private nonisolated static func loadStore(at url: URL, model: NSManagedObjectModel) throws -> NSPersistentContainer {
+        let container = NSPersistentContainer(name: "SMSync", managedObjectModel: model)
+        let description = NSPersistentStoreDescription(url: url)
+        description.shouldAddStoreAsynchronously = false
+        description.shouldMigrateStoreAutomatically = false
+        description.shouldInferMappingModelAutomatically = false
+        container.persistentStoreDescriptions = [description]
+        var failure: Error?
+        container.loadPersistentStores { _, error in failure = error }
+        if let failure { throw failure }
+        return container
+    }
+
+    private nonisolated static func detach(_ container: NSPersistentContainer) throws {
+        for store in container.persistentStoreCoordinator.persistentStores {
+            try container.persistentStoreCoordinator.remove(store)
+        }
+    }
+
+    // Keep exact v1/v2 programmatic models; they cannot be discovered in a .mom bundle.
+    private nonisolated static func migrateStore(at url: URL, to destination: NSManagedObjectModel) throws {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         let metadata = try NSPersistentStoreCoordinator.metadataForPersistentStore(ofType: NSSQLiteStoreType, at: url)
         if destination.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata) { return }
-        let source = makeModel(legacy: true)
-        guard source.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata) else {
-            throw NSError(domain: "SMSync.Migration", code: 1,
-                userInfo: [NSLocalizedDescriptionKey: "Unrecognized history format"])
+        guard let source = [makeModel(version: 1), makeModel(version: 2)].first(where: {
+            $0.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata)
+        }) else { throw StorageFailure(message: "This history uses an unsupported format. Use a compatible SMSync version. Your history has not been reset.") }
+
+        let work = url.deletingLastPathComponent().appendingPathComponent("migration-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false)
+        // This directory contains only this attempt's temporary stores, never the live history.
+        defer { try? FileManager.default.removeItem(at: work) }
+        let stageURL = work.appendingPathComponent("stage.sqlite")
+        let finalURL = work.appendingPathComponent("ready.sqlite")
+        let stageModel = makeModel(version: 2)
+        if stageModel.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata) {
+            try NSPersistentStoreCoordinator(managedObjectModel: stageModel).replacePersistentStore(
+                at: stageURL, destinationOptions: nil, withPersistentStoreFrom: url,
+                sourceOptions: nil, ofType: NSSQLiteStoreType)
+        } else {
+            try migrate(from: url, source: source, to: stageURL, destination: stageModel)
         }
-        let temporary = url.deletingLastPathComponent().appendingPathComponent("migration-" + UUID().uuidString + ".sqlite")
+        let stage = try loadStore(at: stageURL, model: stageModel)
+        let context = stage.newBackgroundContext()
+        var count = 0
+        do {
+            try context.performAndWait {
+                let request = SMSMessageEntity.fetchRequest()
+                let rows = try context.fetch(request).sorted { $0.objectID.uriRepresentation().absoluteString < $1.objectID.uriRepresentation().absoluteString }
+                count = rows.count
+                var seen = Set<String>()
+                var archivedIDs = Set<String>()
+                for row in rows {
+                    let identity = row.deviceID
+                    let key = (identity ?? "") + ":" + String(row.id)
+                    if identity == nil || identity?.isEmpty == true || !seen.insert(key).inserted {
+                        // No original phone identity, or conflicting copies: preserve as an archive.
+                        row.deviceID = "archive:" + UUID().uuidString
+                        let thread = (row.address ?? "").sha256()
+                        let duplicateInThread = !archivedIDs.insert(thread + ":" + String(row.id)).inserted
+                        row.threadHash = duplicateInThread ? thread + "-copy-" + UUID().uuidString : thread
+                    }
+                }
+                var devices = Set<String>()
+                for state in try context.fetch(SyncStateEntity.fetchRequest()).sorted(by: {
+                    $0.objectID.uriRepresentation().absoluteString < $1.objectID.uriRepresentation().absoluteString
+                }) {
+                    guard let device = state.deviceID, !device.isEmpty, devices.insert(device).inserted else {
+                        context.delete(state); continue
+                    }
+                    // Duplicate/old progress is not authoritative. Reconcile again without losing messages.
+                    state.checkpoint = nil
+                }
+                try context.save()
+                context.reset()
+            }
+            try detach(stage)
+        } catch { try? detach(stage); throw error }
+        try migrate(from: stageURL, source: stageModel, to: finalURL, destination: destination)
+        let ready = try loadStore(at: finalURL, model: destination)
+        do {
+            let context = ready.newBackgroundContext()
+            try context.performAndWait {
+                guard try context.count(for: SMSMessageEntity.fetchRequest()) == count else {
+                    throw StorageFailure(message: "History migration could not preserve every message. The original history has not been replaced.")
+                }
+            }
+            try detach(ready)
+        } catch { try? detach(ready); throw error }
         let coordinator = NSPersistentStoreCoordinator(managedObjectModel: destination)
-        defer { try? coordinator.destroyPersistentStore(at: temporary, ofType: NSSQLiteStoreType, options: nil) }
+        try coordinator.replacePersistentStore(at: url, destinationOptions: nil,
+            withPersistentStoreFrom: finalURL, sourceOptions: nil, ofType: NSSQLiteStoreType)
+    }
+
+    private nonisolated static func migrate(from sourceURL: URL, source: NSManagedObjectModel,
+                                            to destinationURL: URL, destination: NSManagedObjectModel) throws {
         let mapping = try NSMappingModel.inferredMappingModel(forSourceModel: source, destinationModel: destination)
         let manager = NSMigrationManager(sourceModel: source, destinationModel: destination)
-        try manager.migrateStore(from: url, sourceType: NSSQLiteStoreType, options: nil, with: mapping,
-            toDestinationURL: temporary, destinationType: NSSQLiteStoreType, destinationOptions: nil)
-        try coordinator.replacePersistentStore(at: url, destinationOptions: nil,
-            withPersistentStoreFrom: temporary, sourceOptions: nil, ofType: NSSQLiteStoreType)
-        // Legacy rows keep a nil deviceID and remain separate from verified phone histories.
+        try manager.migrateStore(from: sourceURL, sourceType: NSSQLiteStoreType, options: nil, with: mapping,
+            toDestinationURL: destinationURL, destinationType: NSSQLiteStoreType, destinationOptions: nil)
     }
 
-    static var storeURL: URL? {
-        let baseURL = FileManager.default
-            .urls(for: .applicationSupportDirectory, in: .userDomainMask)
-            .first
-            .map { $0.appendingPathComponent("SMSync", isDirectory: true) }
-        guard let baseURL else { return nil }
-        try? FileManager.default.createDirectory(
-            at: baseURL,
-            withIntermediateDirectories: true
-        )
-        return baseURL.appendingPathComponent("SMSync.sqlite")
-    }
-
-    private static func makeModel(legacy: Bool = false) -> NSManagedObjectModel {
+    private nonisolated static func makeModel(version: Int) -> NSManagedObjectModel {
         let messageEntity = NSEntityDescription()
         messageEntity.name = "SMSMessageEntity"
         messageEntity.managedObjectClassName = "SMSMessageEntity"
@@ -93,17 +196,22 @@ class SMSDatabase: ObservableObject {
             NSAttributeDescription(name: "totalSynced", type: .integer64AttributeType, optional: false)
         ]
 
-        if !legacy {
+        if version >= 2 {
             messageEntity.properties.append(NSAttributeDescription(name: "deviceID", type: .stringAttributeType, optional: true))
             syncStateEntity.properties.append(NSAttributeDescription(name: "checkpoint", type: .binaryDataAttributeType, optional: true))
+        }
+        if version >= 3 {
+            for entity in [messageEntity, syncStateEntity] {
+                let identity = entity.properties.first { $0.name == "deviceID" } as! NSAttributeDescription
+                identity.isOptional = false
+                identity.defaultValue = ""
+            }
+            messageEntity.uniquenessConstraints = [["deviceID", "id"]]
+            syncStateEntity.uniquenessConstraints = [["deviceID"]]
         }
         let model = NSManagedObjectModel()
         model.entities = [messageEntity, syncStateEntity]
         return model
-    }
-
-    var viewContext: NSManagedObjectContext {
-        container.viewContext
     }
 
     /// Invalidation and the final save share a lock. A canceled session can never
@@ -127,98 +235,115 @@ class SMSDatabase: ObservableObject {
         let upper: Int64
     }
 
+    private func storageOperation<T>(_ operation: () async throws -> T) async throws -> T {
+        do { return try await operation() }
+        catch is CancellationError { throw CancellationError() }
+        catch let error as SMSSyncClient.SyncError { throw error }
+        catch {
+            reportFailure(error, operation: "save or read")
+            throw StorageFailure(message: storageError!)
+        }
+    }
+
     func checkpoint(for deviceID: String) async throws -> Checkpoint? {
-        let context = syncContext
-        return try await context.perform {
-            let request = SyncStateEntity.fetchRequest()
-            request.predicate = NSPredicate(format: "deviceID == %@", deviceID)
-            request.fetchLimit = 1
-            guard let data = try context.fetch(request).first?.checkpoint else { return nil }
-            let value = try JSONDecoder().decode(Checkpoint.self, from: data)
-            guard value.after >= 0, value.upper >= value.after else { throw SMSSyncClient.SyncError.invalidResponse }
-            return value
+        guard PairingCode.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
+        let context = try writer()
+        return try await storageOperation {
+            try await context.perform {
+                do {
+                    let request = SyncStateEntity.fetchRequest()
+                    request.predicate = NSPredicate(format: "deviceID == %@", deviceID)
+                    request.fetchLimit = 1
+                    guard let state = try context.fetch(request).first, let data = state.checkpoint else { return nil }
+                    // Corrupt progress is disposable; history is not. Safely restart reconciliation.
+                    if let value = try? JSONDecoder().decode(Checkpoint.self, from: data),
+                       value.after >= 0, value.upper > value.after { return value }
+                    state.checkpoint = nil
+                    try context.save()
+                    return nil
+                } catch { context.rollback(); throw error }
+            }
         }
     }
 
     /// The range, upserts, deletions, and cursor are committed together, or all rolled back.
     func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession) async throws {
-        let context = syncContext
-        try await context.perform {
-            do {
-                try session.withActive {}
-                let stateRequest = SyncStateEntity.fetchRequest()
-                stateRequest.predicate = NSPredicate(format: "deviceID == %@", deviceID)
-                let state = try context.fetch(stateRequest).first ?? SyncStateEntity(context: context)
-                let checkpoint = try state.checkpoint.map { try JSONDecoder().decode(Checkpoint.self, from: $0) }
-                try page.validate(after: checkpoint?.after ?? 0, upper: checkpoint?.upper)
-                state.deviceID = deviceID
-                if state.isInserted { state.totalSynced = 0 }
+        guard PairingCode.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
+        let context = try writer()
+        try await storageOperation {
+            try await context.perform {
+                do {
+                    try session.withActive {}
+                    let stateRequest = SyncStateEntity.fetchRequest()
+                    stateRequest.predicate = NSPredicate(format: "deviceID == %@", deviceID)
+                    let state = try context.fetch(stateRequest).first ?? SyncStateEntity(entity: NSEntityDescription.entity(forEntityName: "SyncStateEntity", in: context)!, insertInto: context)
+                    let checkpoint = try state.checkpoint.map { try JSONDecoder().decode(Checkpoint.self, from: $0) }
+                    try page.validate(after: checkpoint?.after ?? 0, upper: checkpoint?.upper)
+                    state.deviceID = deviceID
+                    if state.isInserted { state.totalSynced = 0 }
 
-                let request = SMSMessageEntity.fetchRequest()
-                request.predicate = NSPredicate(format: "deviceID == %@ AND id > %lld AND id <= %lld",
-                    deviceID, page.after, page.next)
-                let existing = try context.fetch(request)
-                var byID: [Int64: SMSMessageEntity] = [:]
-                for row in existing {
-                    if byID[row.id] == nil { byID[row.id] = row } else { context.delete(row) }
+                    let request = SMSMessageEntity.fetchRequest()
+                    request.predicate = NSPredicate(format: "deviceID == %@ AND id > %lld AND id <= %lld",
+                        deviceID, page.after, page.next)
+                    let existing = try context.fetch(request)
+                    var byID: [Int64: SMSMessageEntity] = [:]
+                    for row in existing {
+                        guard byID[row.id] == nil else {
+                            throw StorageFailure(message: "Local history contains conflicting message identities. Sync is paused to preserve both copies.")
+                        }
+                        byID[row.id] = row
+                    }
+                    let incoming = Set(page.messages.map(\.id))
+                    for row in byID.values where !incoming.contains(row.id) { context.delete(row) }
+                    for message in page.messages {
+                        let row = byID[message.id] ?? SMSMessageEntity(entity: NSEntityDescription.entity(forEntityName: "SMSMessageEntity", in: context)!, insertInto: context)
+                        row.deviceID = deviceID
+                        row.id = message.id
+                        row.address = message.address
+                        row.body = message.body
+                        row.date = Date(timeIntervalSince1970: Double(message.date) / 1000.0)
+                        row.type = Int16(message.type)
+                        row.read = message.read
+                        row.threadHash = deviceID + ":" + Self.computeThreadHash(addresses: [message.address])
+                    }
+                    if page.hasMore {
+                        state.checkpoint = try JSONEncoder().encode(Checkpoint(after: page.next, upper: page.upper))
+                    } else {
+                        // A reset/emptied provider can have a lower maximum ID than our previous pass.
+                        // Only this writer imports messages; live events never insert beyond the bound.
+                        let tail = SMSMessageEntity.fetchRequest()
+                        tail.predicate = NSPredicate(format: "deviceID == %@ AND id > %lld", deviceID, page.upper)
+                        for row in try context.fetch(tail) { context.delete(row) }
+                        state.checkpoint = nil
+                        state.lastSyncTimestamp = Date()
+                    }
+                    try session.withActive { try context.save() }
+                    context.reset()
+                } catch {
+                    context.rollback()
+                    throw error
                 }
-                let incoming = Set(page.messages.map(\.id))
-                for row in byID.values where !incoming.contains(row.id) { context.delete(row) }
-                for message in page.messages {
-                    let row = byID[message.id] ?? SMSMessageEntity(context: context)
-                    row.deviceID = deviceID
-                    row.id = message.id
-                    row.address = message.address
-                    row.body = message.body
-                    row.date = Date(timeIntervalSince1970: Double(message.date) / 1000.0)
-                    row.type = Int16(message.type)
-                    row.read = message.read
-                    row.threadHash = deviceID + ":" + self.computeThreadHash(addresses: [message.address])
-                }
-                if page.hasMore {
-                    state.checkpoint = try JSONEncoder().encode(Checkpoint(after: page.next, upper: page.upper))
-                } else {
-                    // A reset/emptied provider can have a lower maximum ID than our previous pass.
-                    // Only this writer imports messages; live events never insert beyond the bound.
-                    let tail = SMSMessageEntity.fetchRequest()
-                    tail.predicate = NSPredicate(format: "deviceID == %@ AND id > %lld", deviceID, page.upper)
-                    for row in try context.fetch(tail) { context.delete(row) }
-                    state.checkpoint = nil
-                    state.lastSyncTimestamp = Date()
-                }
-                try session.withActive { try context.save() }
-                context.reset()
-            } catch {
-                context.rollback()
-                throw error
             }
         }
-        await MainActor.run {
-            viewContext.refreshAllObjects()
-            refreshConversations()
-        }
+        container?.viewContext.refreshAllObjects()
+        refreshConversations()
+        if !isReady { throw StorageFailure(message: storageError ?? "Local history is unavailable.") }
     }
 
-    func latestMessageDate() -> Int64 {
-        let fetchRequest: NSFetchRequest<SMSMessageEntity> = SMSMessageEntity.fetchRequest()
-        fetchRequest.fetchLimit = 1
-        fetchRequest.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
-        guard let latest = try? viewContext.fetch(fetchRequest).first,
-              let date = latest.date else { return 0 }
-        return Int64((date.timeIntervalSince1970 * 1000).rounded())
+    func latestMessageCount(deviceID: String? = nil) throws -> Int {
+        guard isReady, let context = container?.viewContext else { throw StorageFailure(message: storageError ?? "Local history is unavailable.") }
+        let request = SMSMessageEntity.fetchRequest()
+        if let deviceID { request.predicate = NSPredicate(format: "deviceID == %@", deviceID) }
+        do { return try context.count(for: request) }
+        catch { reportFailure(error, operation: "read"); throw StorageFailure(message: storageError!) }
     }
 
-    func latestMessageCount(deviceID: String? = nil) -> Int {
-        let fetchRequest: NSFetchRequest<SMSMessageEntity> = SMSMessageEntity.fetchRequest()
-        if let deviceID { fetchRequest.predicate = NSPredicate(format: "deviceID == %@", deviceID) }
-        return (try? viewContext.count(for: fetchRequest)) ?? 0
-    }
-
-    func fetchConversations() -> [Conversation] {
+    private func fetchConversations() throws -> [Conversation] {
+        guard let viewContext = container?.viewContext else { throw StorageFailure(message: "Local history is unavailable.") }
         let fetchRequest: NSFetchRequest<SMSMessageEntity> = SMSMessageEntity.fetchRequest()
         fetchRequest.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false)]
 
-        guard let entities = try? viewContext.fetch(fetchRequest) else { return [] }
+        let entities = try viewContext.fetch(fetchRequest)
 
         var threadMap: [String: [SMSMessageEntity]] = [:]
         for entity in entities {
@@ -229,16 +354,21 @@ class SMSDatabase: ObservableObject {
             threadMap[hash]?.append(entity)
         }
 
-        return threadMap.map { hash, messages in
+        return try threadMap.map { hash, messages in
             Conversation(
                 id: hash,
                 contactName: messages.first?.address ?? "Unknown",
-                messages: messages.map { entity in
-                    SMSMessage(
+                messages: try messages.map { entity in
+                    let milliseconds = ((entity.date?.timeIntervalSince1970 ?? 0) * 1000).rounded()
+                    guard milliseconds.isFinite, milliseconds >= -62_135_596_800_000,
+                          milliseconds <= 253_402_300_799_999 else {
+                        throw StorageFailure(message: "Local history contains an invalid message date. It has not been reset.")
+                    }
+                    return SMSMessage(
                         id: entity.id,
                         address: entity.address ?? "",
                         body: entity.body ?? "",
-                        date: Int64(((entity.date?.timeIntervalSince1970 ?? 0) * 1000).rounded()),
+                        date: Int64(milliseconds),
                         type: Int(entity.type),
                         read: entity.read
                     )
@@ -248,37 +378,36 @@ class SMSDatabase: ObservableObject {
     }
 
     func refreshConversations() {
-        conversations = fetchConversations()
+        guard isReady else { return }
+        do { conversations = try fetchConversations() }
+        catch { reportFailure(error, operation: "read") }
     }
 
-    func clearCache() {
-        let context = syncContext
-        context.performAndWait {
-            for entityName in ["SMSMessageEntity", "SyncStateEntity"] {
-                let fetchRequest = NSFetchRequest<NSFetchRequestResult>(entityName: entityName)
-                let deleteRequest = NSBatchDeleteRequest(fetchRequest: fetchRequest)
-                deleteRequest.resultType = .resultTypeObjectIDs
+    func clearCache() async throws {
+        let context = try writer()
+        do {
+            try await context.perform {
                 do {
-                    let result = try context.execute(deleteRequest) as? NSBatchDeleteResult
-                    if let objectIDs = result?.result as? [NSManagedObjectID] {
-                        NSManagedObjectContext.mergeChanges(
-                            fromRemoteContextSave: [NSDeletedObjectsKey: objectIDs],
-                            into: [container.viewContext]
-                        )
+                    // A single save removes history and checkpoints atomically. Batch deletes
+                    // are immediate SQL operations and cannot form this two-entity transaction.
+                    for name in ["SMSMessageEntity", "SyncStateEntity"] {
+                        let request = NSFetchRequest<NSManagedObject>(entityName: name)
+                        request.includesPropertyValues = false
+                        for row in try context.fetch(request) { context.delete(row) }
                     }
-                } catch {
-                    print("Failed to clear entity \(entityName): \(error)")
-                }
+                    try context.save()
+                    context.reset()
+                } catch { context.rollback(); throw error }
             }
-            try? context.save()
-            context.reset()
-        }
-        DispatchQueue.main.async {
-            self.conversations = []
+            container?.viewContext.reset()
+            conversations = []
+        } catch {
+            reportFailure(error, operation: "clear")
+            throw StorageFailure(message: storageError!)
         }
     }
 
-    private func computeThreadHash(addresses: [String]) -> String {
+    private nonisolated static func computeThreadHash(addresses: [String]) -> String {
         let sorted = addresses.sorted()
         let combined = sorted.joined(separator: ":")
         return combined.sha256()

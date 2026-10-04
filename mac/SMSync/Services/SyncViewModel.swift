@@ -40,6 +40,7 @@ class SyncViewModel: ObservableObject {
     private var connectionRevision = UUID()
     @Published var isPairingInProgress = false
     @Published private(set) var isRevokingAccess = false
+    @Published private(set) var isClearingHistory = false
 
     var isConnected: Bool {
         if case .connected = connectionState { return true }
@@ -53,6 +54,16 @@ class SyncViewModel: ObservableObject {
         catch { errorMessage = error.localizedDescription }
         syncClient.configureSecurity(fingerprint: pairingManager.fingerprint, deviceToken: pairingManager.deviceToken)
 
+        database.$storageError.compactMap { $0 }.sink { [weak self] message in
+            guard let self else { return }
+            self.disconnect()
+            self.connectionState = .error(message)
+        }.store(in: &cancellables)
+        database.$isReady.filter { $0 }.prefix(1).sink { [weak self] _ in
+            // Defer until @Published has stored the new value.
+            Task { @MainActor [weak self] in self?.startDiscovery() }
+        }.store(in: &cancellables)
+
         discovery.$discoveredDevice
             .compactMap { $0 }
             .removeDuplicates { lhs, rhs in
@@ -65,7 +76,7 @@ class SyncViewModel: ObservableObject {
     }
 
     func startDiscovery() {
-        guard !isRevokingAccess else { return }
+        guard !isRevokingAccess, !isClearingHistory, database.isReady else { return }
         // Keep the current status if we already have a device and an active
         // connection; "searching" should only appear when nothing is connected.
         if currentDevice != nil {
@@ -90,7 +101,7 @@ class SyncViewModel: ObservableObject {
     }
 
     private func connectToDevice(_ device: BonjourDiscovery.DiscoveredDevice) {
-        guard !isRevokingAccess else { return }
+        guard !isRevokingAccess, !isClearingHistory, database.isReady else { return }
         disconnectSyncWork()
         connectionRevision = UUID()
         currentDevice = device
@@ -198,7 +209,7 @@ class SyncViewModel: ObservableObject {
     }
 
     func connectAndSync() {
-        guard !isRevokingAccess, pairingManager.isPaired, syncTask == nil,
+        guard !isRevokingAccess, !isClearingHistory, database.isReady, pairingManager.isPaired, syncTask == nil,
               let device = currentDevice, let identity = pairingManager.fingerprint else { return }
         let revision = connectionRevision
         if !isConnected { connectionState = .syncing }
@@ -227,7 +238,7 @@ class SyncViewModel: ObservableObject {
                     guard connectionRevision == revision else { return }
                     try await database.applySyncPage(page, deviceID: identity, session: writer)
                     guard connectionRevision == revision else { return }
-                    messagesSynced = database.latestMessageCount(deviceID: identity)
+                    messagesSynced = try database.latestMessageCount(deviceID: identity)
                     if !page.hasMore { break }
                     after = page.next
                     upper = page.upper
@@ -242,6 +253,8 @@ class SyncViewModel: ObservableObject {
                 await fetchContactsIfNeeded()
             } catch is CancellationError {
                 // A committed page keeps its checkpoint; an unfinished page is retried.
+            } catch let error as SMSDatabase.StorageFailure {
+                if connectionRevision == revision { disconnect(); connectionState = .error(error.localizedDescription) }
             } catch SMSSyncClient.SyncError.unauthorized {
                 if connectionRevision == revision { requirePairing() }
             } catch SMSSyncClient.SyncError.incompatibleProtocol {
@@ -339,10 +352,27 @@ class SyncViewModel: ObservableObject {
         connectionState = .disconnected
     }
 
-    func resetAfterCacheClear() {
+    func clearLocalHistory() {
+        guard !isClearingHistory, database.isReady else { return }
         disconnect()
-        messagesSynced = 0
-        lastSyncDate = nil
+        isClearingHistory = true
+        Task {
+            defer { isClearingHistory = false }
+            do {
+                try await database.clearCache()
+                messagesSynced = 0
+                lastSyncDate = nil
+            } catch { connectionState = .error(error.localizedDescription) }
+        }
+    }
+
+    func retryStorage() {
+        guard !isClearingHistory, !database.isOpening else { return }
+        disconnect()
+        Task {
+            await database.retryOpen()
+            if database.isReady { startDiscovery() }
+        }
     }
 
     private func requirePairing() {

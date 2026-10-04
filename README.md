@@ -99,6 +99,10 @@ See [SECURITY.md](SECURITY.md) for the trust model and validation details. Publi
 
 Update both apps for sync protocol 2. History imports in pages, with each page and its phone-specific checkpoint saved together. Reconnection resumes saved progress; repeated reconciliation picks up edits, deletions, and missed live events. Existing unscoped history remains separately labeled **Archived**. See [sync protocol and migration](docs/SYNC_PROTOCOL.md) for consistency, performance, and validation limits.
 
+## Local history recovery
+
+If storage cannot open, read, save, or clear, sync pauses and the app shows **Local history needs attention**. Fix disk-space or folder-access problems, then use **Retry**. History is not automatically reset. See [persistence and migration](docs/PERSISTENCE.md) for archive handling and remaining validation.
+
 ## Authorization regression checks
 
 With the Android SDK and a compatible JDK configured:
