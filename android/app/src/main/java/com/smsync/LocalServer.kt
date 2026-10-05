@@ -260,6 +260,7 @@ class LocalServer(
             val value = JSONObject().apply {
                 put("name", contact.name)
                 put("number", contact.number)
+                put("aliases", JSONArray(contact.aliases))
             }
             contactBytes += value.toString().toByteArray(Charsets.UTF_8).size + 1
             if (contactBytes > ProtocolLimits.RESPONSE_BYTES) throw ProtocolLimits.Exceeded()

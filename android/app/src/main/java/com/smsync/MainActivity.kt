@@ -85,6 +85,8 @@ class MainActivity : AppCompatActivity() {
         tvPin = findViewById(R.id.tv_pin)
         tvPinHint = findViewById(R.id.tv_pin_hint)
 
+        findViewById<Button>(R.id.btn_contact_region).setOnClickListener { chooseContactRegion() }
+        updateContactRegion()
         btnGrantSms.setOnClickListener { requestSmsPermission() }
         findViewById<Button>(R.id.btn_pair_pin).setOnClickListener { showPairingPin() }
         findViewById<Button>(R.id.btn_sync).setOnClickListener {
@@ -281,6 +283,33 @@ class MainActivity : AppCompatActivity() {
                 NOTIFICATIONS_PERMISSION_CODE
             )
         }
+    }
+
+    private fun updateContactRegion() {
+        val country = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString("contact_number_region", null)
+        findViewById<Button>(R.id.btn_contact_region).text = if (country == null) {
+            getString(R.string.contact_region_not_set)
+        } else {
+            getString(R.string.contact_region_selected, Locale.Builder().setRegion(country).build().displayCountry)
+        }
+    }
+
+    private fun chooseContactRegion() {
+        val countries = Locale.getISOCountries().sortedBy { Locale.Builder().setRegion(it).build().displayCountry }
+        val choices = listOf(getString(R.string.contact_region_none)) + countries.map { Locale.Builder().setRegion(it).build().displayCountry }
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        val current = prefs.getString("contact_number_region", null)
+        val selected = if (current == null) 0 else countries.indexOf(current) + 1
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.contact_region_title)
+            .setSingleChoiceItems(choices.toTypedArray(), selected) { dialog, index ->
+                prefs.edit().putString("contact_number_region", if (index == 0) null else countries[index - 1]).apply()
+                updateContactRegion()
+                dialog.dismiss()
+                Toast.makeText(this, R.string.contact_region_saved, Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun showPairingPin() { work.showPairingCode() }

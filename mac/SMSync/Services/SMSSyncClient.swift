@@ -97,6 +97,7 @@ class SMSSyncClient: ObservableObject {
     struct ContactJSON: Codable {
         let name: String
         let number: String
+        var aliases: [String]? = nil
     }
 
     struct ContactsResponse: Codable {
@@ -172,7 +173,9 @@ class SMSSyncClient: ObservableObject {
         let (data, _) = try await authenticatedData(from: url)
         let response = try Self.decode(ContactsResponse.self, from: data)
         guard response.contacts.count <= 10_000, response.total == response.contacts.count,
-              response.contacts.allSatisfy({ $0.name.utf16.count <= 512 && $0.number.utf16.count <= 512 }) else { throw SyncError.invalidResponse }
+              response.contacts.allSatisfy({ $0.name.utf16.count <= 512 && $0.number.utf16.count <= 512
+                  && ($0.aliases?.count ?? 0) <= 2
+                  && ($0.aliases ?? []).allSatisfy { $0.utf16.count <= 512 } }) else { throw SyncError.invalidResponse }
         return response
     }
 

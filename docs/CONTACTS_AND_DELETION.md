@@ -17,8 +17,24 @@ failed/denied requests preserve saved names and show a stale-name warning.
 Matching removes basic visual separators but preserves the entire number and
 its leading `+`. Alphanumeric sender IDs, extensions, and malformed numbers do
 not match. Conflicting names for the same normalized number are not used. There
-is no suffix matching or guessed national formatting. National/international
-aliases need explicit region metadata and remain follow-up work.
+is no suffix matching or guessed national formatting. Android offers an explicit
+**Contact number country** picker; it defaults to unset, rather than guessing
+from language, SIM, or roaming network. Select the country used by local
+numbers, then use Sync Now on the Mac (or wait for the contact refresh).
+
+Android uses pinned [Google libphonenumber 9.0.40](https://github.com/google/libphonenumber/releases/tag/v9.0.40)
+to validate complete numbers and send at most two optional aliases: E.164 and a
+national spelling only when the number belongs to the selected country. Foreign
+contacts should be stored with their full international numbers. Unknown regions,
+short codes, extensions, and invalid numbers get no inferred aliases. This does
+not enumerate every possible international dialing prefix or spelling.
+
+Mac validates alias counts/lengths, applies its conservative key normalization,
+and suppresses ambiguous keys across original numbers and aliases. Existing
+phone-scoped caches upgrade on read; the saved contact-number count does not
+include extra aliases. Older Android versions omit aliases and retain exact
+matching. Older Mac versions ignore the added field. Country changes replace
+aliases on the next successful refresh; offline saved names can remain stale.
 
 Clear Local Data pauses synchronization and invalidates network work, waits for
 startup contact loading and pending saves, removes both contact files, then

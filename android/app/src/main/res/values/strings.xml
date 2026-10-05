@@ -14,4 +14,10 @@
     <string name="status_client_connected">Server: Client connected</string>
     <string name="status_synced">Server: Synced</string>
     <string name="status_failed">Server: Failed to start</string>
+    <string name="contact_region_not_set">Contact number country: Not set</string>
+    <string name="contact_region_selected">Contact number country: %1$s</string>
+    <string name="contact_region_help">Choose the country used by numbers without a country code. This helps your Mac match contact names. For contacts from other countries, save the full international number.</string>
+    <string name="contact_region_title">Country for local numbers</string>
+    <string name="contact_region_none">Not set — exact numbers only</string>
+    <string name="contact_region_saved">Country saved. Choose Sync Now on your Mac to refresh names.</string>
 </resources>

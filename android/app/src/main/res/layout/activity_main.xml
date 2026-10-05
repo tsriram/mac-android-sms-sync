@@ -288,6 +288,19 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <Button
+            android:id="@+id/btn_contact_region"
+            style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/contact_region_not_set" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/contact_region_help"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
         <!-- Actions -->
         <Button
             android:id="@+id/btn_sync"

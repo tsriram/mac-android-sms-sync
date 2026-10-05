@@ -163,7 +163,9 @@ class SmsSyncService : Service() {
         try {
             if (!hasSmsAccess()) throw SecurityException("SMS permission missing")
             val reader = SmsReader(contentResolver)
-            val server = LocalServer(reader, ContactReader(contentResolver),
+            val server = LocalServer(reader, ContactReader(contentResolver) {
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString("contact_number_region", null)
+            },
                 AuthManager(getSharedPreferences(PREFS_NAME, MODE_PRIVATE)),
                 onClientConnected = { connectionChanged(ticket) },
                 onClientDisconnected = { connectionChanged(ticket) },
