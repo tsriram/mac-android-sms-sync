@@ -1,5 +1,7 @@
 import Foundation
 import Combine
+import AppKit
+import Network
 
 @MainActor
 class SyncViewModel: ObservableObject {
@@ -13,6 +15,15 @@ class SyncViewModel: ObservableObject {
     @Published private(set) var isSyncInProgress = false
     @Published private(set) var syncProgress = 0
     @Published private(set) var contactWarning: String?
+    @Published private(set) var discoveredPhones: [BonjourDiscovery.DiscoveredDevice] = []
+    @Published private(set) var networkNotice: String?
+    @Published private(set) var manualAddressError: String?
+    private let pathMonitor = NWPathMonitor()
+    private var pathSignature: String?
+    @Published private var networkAvailable = true
+    @Published private var sleeping = false
+    private var reconnectAttempt = 0
+    private var candidateIndex = 0
     @Published var pairingError: String?
     @Published var errorMessage: String?
 
@@ -64,7 +75,7 @@ class SyncViewModel: ObservableObject {
     var canPause: Bool { wantsConnection && !isClearingHistory && !isRevokingAccess }
 
     var canSync: Bool {
-        database.isReady && !isClearingHistory && !isRevokingAccess && !isSyncInProgress && !showPairingSheet
+        database.isReady && !sleeping && networkAvailable && !isClearingHistory && !isRevokingAccess && !isSyncInProgress && !showPairingSheet
     }
 
     var isWorking: Bool {
@@ -77,6 +88,8 @@ class SyncViewModel: ObservableObject {
 
     func syncNow() {
         guard canSync else { return }
+        reconnectAttempt = 0
+        retryWorkItem?.cancel(); retryWorkItem = nil
         if currentDevice != nil {
             wantsConnection = true
             if pairingManager.isPaired { connectAndSync() } else { startPairing() }
@@ -130,17 +143,67 @@ class SyncViewModel: ObservableObject {
             }
         }.store(in: &cancellables)
 
-        discovery.$discoveredDevice
-            .compactMap { $0 }
-            .sink { [weak self] device in
-                self?.handleDeviceDiscovered(device)
+        discovery.$devices.sink { [weak self] devices in
+            guard let self else { return }
+            self.discoveredPhones = devices
+            // TXT identity is only a routing hint. TLS still checks the saved certificate.
+            guard self.wantsConnection, self.currentDevice == nil,
+                  let identity = self.pairingManager.fingerprint,
+                  let device = devices.first(where: { $0.fingerprint == identity }) else { return }
+            self.connectToDevice(device)
+        }.store(in: &cancellables)
+        discovery.$notice.sink { [weak self] notice in
+            self?.networkNotice = notice
+        }.store(in: &cancellables)
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.publisher(for: NSWorkspace.willSleepNotification).receive(on: RunLoop.main).sink { [weak self] _ in
+            self?.suspendForSleep()
+        }.store(in: &cancellables)
+        workspace.publisher(for: NSWorkspace.didWakeNotification).receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self else { return }
+            self.sleeping = false
+            self.resumeAfterNetworkChange()
+        }.store(in: &cancellables)
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            let available = path.status == .satisfied
+            let signature = "\(available)|" + path.availableInterfaces.map { "\($0.name):\($0.index)" }.sorted().joined(separator: ",")
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let changed = self.pathSignature != nil && self.pathSignature != signature
+                self.pathSignature = signature
+                self.networkAvailable = available
+                guard changed || !available else { return }
+                self.resumeAfterNetworkChange()
             }
-            .store(in: &cancellables)
+        }
+        pathMonitor.start(queue: DispatchQueue(label: "smsync-network-path"))
+    }
+
+    private func suspendForSleep() {
+        sleeping = true
+        guard wantsConnection else { return }
+        disconnectSyncWork()
+        discovery.stopDiscovery()
+        currentDevice = nil
+        showPairingSheet = false
+        connectionState = .recovering("Mac is sleeping. Sync will resume after wake.")
+    }
+
+    private func resumeAfterNetworkChange() {
+        guard wantsConnection, !sleeping, !isClearingHistory, !isRevokingAccess else { return }
+        disconnectSyncWork()
+        discovery.stopDiscovery()
+        currentDevice = nil
+        showPairingSheet = false
+        reconnectAttempt = 0
+        if networkAvailable { startDiscovery() }
+        else { connectionState = .recovering("No network connection. Connect to the same local network as your phone; sync will resume automatically.") }
     }
 
     func startDiscovery() {
         wantsConnection = true
-        guard !isRevokingAccess, !isClearingHistory, database.isReady else { return }
+        guard !sleeping, networkAvailable, !isRevokingAccess, !isClearingHistory, database.isReady else { return }
         // Keep the current status if we already have a device and an active
         // connection; "searching" should only appear when nothing is connected.
         if currentDevice != nil {
@@ -153,7 +216,7 @@ class SyncViewModel: ObservableObject {
     }
 
     private func tryConnectLastKnownDevice() {
-        guard currentDevice == nil,
+        guard pairingManager.isPaired, currentDevice == nil,
               let host = pairingManager.lastKnownHost else { return }
 
         let device = BonjourDiscovery.DiscoveredDevice(
@@ -161,13 +224,15 @@ class SyncViewModel: ObservableObject {
             hostName: host,
             port: pairingManager.lastKnownPort
         )
-        connectToDevice(device)
+        guard let endpoint = try? PhoneEndpoint(host.contains(":") ? "[\(host)]:\(device.port)" : "\(host):\(device.port)") else { return }
+        connectToDevice(.init(name: device.name, hostName: endpoint.host, port: endpoint.port))
     }
 
     private func connectToDevice(_ device: BonjourDiscovery.DiscoveredDevice) {
-        guard !isRevokingAccess, !isClearingHistory, database.isReady else { return }
+        guard !sleeping, networkAvailable, !isRevokingAccess, !isClearingHistory, database.isReady else { return }
         disconnectSyncWork()
         currentDevice = device
+        if !discovery.isScanning { discovery.startDiscovery() }
         syncClient.configureSecurity(fingerprint: pairingManager.fingerprint, deviceToken: pairingManager.deviceToken)
         connectionState = .connecting
         contactWarning = nil
@@ -187,23 +252,26 @@ class SyncViewModel: ObservableObject {
         discovery.stopDiscovery()
     }
 
-    func connectManually(to host: String) {
-        guard !host.isEmpty else { return }
-        wantsConnection = true
-        let device = BonjourDiscovery.DiscoveredDevice(
-            name: "Android Phone",
-            hostName: host,
-            port: 8484
-        )
-        stopDiscovery()
-        handleDeviceDiscovered(device)
+    func connectManually(to address: String) {
+        guard networkAvailable else { manualAddressError = "Connect this Mac to your phone’s local network first."; return }
+        guard !isRevokingAccess, !isClearingHistory, !sleeping, database.isReady else { return }
+        do {
+            let endpoint = try PhoneEndpoint(address)
+            manualAddressError = nil
+            wantsConnection = true
+            reconnectAttempt = 0
+            connectToDevice(.init(name: pairingManager.pairedDeviceName ?? "Android Phone", hostName: endpoint.host, port: endpoint.port))
+        } catch { manualAddressError = error.localizedDescription }
     }
 
-    private func handleDeviceDiscovered(_ device: BonjourDiscovery.DiscoveredDevice) {
-        guard wantsConnection,
-              currentDevice == nil || currentDevice?.hostName != device.hostName || currentDevice?.port != device.port else { return }
+    func selectPhone(_ device: BonjourDiscovery.DiscoveredDevice) {
+        guard !pairingManager.isPaired, !isPairingInProgress else { return }
+        wantsConnection = true
+        reconnectAttempt = 0
         connectToDevice(device)
     }
+
+    var needsPhoneSelection: Bool { !pairingManager.isPaired && !showPairingSheet }
 
     func startPairing() {
         guard currentDevice != nil else { return }
@@ -285,7 +353,7 @@ class SyncViewModel: ObservableObject {
     }
 
     func connectAndSync() {
-        guard wantsConnection, !isRevokingAccess, !isClearingHistory, database.isReady, pairingManager.isPaired, syncTask == nil,
+        guard wantsConnection, !sleeping, networkAvailable, retryWorkItem == nil, !isRevokingAccess, !isClearingHistory, database.isReady, pairingManager.isPaired, syncTask == nil,
               let device = currentDevice, let identity = pairingManager.fingerprint else { return }
         let revision = connectionRevision
         retryWorkItem?.cancel(); retryWorkItem = nil
@@ -332,6 +400,8 @@ class SyncViewModel: ObservableObject {
                 restoreSyncSummary()
                 guard connectionRevision == revision else { return }
                 connectionState = webSocketManager.isConnected ? .connected : .polling
+                reconnectAttempt = 0
+                candidateIndex = 0
                 pairingManager.saveLastKnown(host: device.hostName, port: device.port)
                 await fetchContactsIfNeeded(revision: revision)
             } catch is CancellationError {
@@ -354,15 +424,30 @@ class SyncViewModel: ObservableObject {
 
     private func scheduleReconnectRetry() {
         retryWorkItem?.cancel()
+        stopReconnectPoll()
+        // One failure loop owns retry timing; socket callbacks cannot bypass the delay.
+        webSocketManager.disconnect()
+        socketRevision = nil
+        let delay = min(60.0, 2.0 * pow(2.0, Double(min(reconnectAttempt, 5)))) * Double.random(in: 0.8...1.0)
+        reconnectAttempt = min(reconnectAttempt + 1, 6)
         let revision = connectionRevision
+        connectionState = .recovering("Could not reach your paired phone. Retrying in about \(Int(delay.rounded())) seconds. Start sync on the phone and check Wi-Fi, Local Network access, or VPN settings.")
         let workItem = DispatchWorkItem { [weak self] in
             guard let self, self.connectionRevision == revision, self.wantsConnection,
-                  self.pairingManager.isPaired else { return }
-            self.currentDevice = nil
-            self.startDiscovery()
+                  !self.sleeping, self.networkAvailable, self.pairingManager.isPaired else { return }
+            self.retryWorkItem = nil
+            let candidates = self.discoveredPhones.filter { $0.fingerprint == self.pairingManager.fingerprint }
+            if !candidates.isEmpty {
+                let device = candidates[self.candidateIndex % candidates.count]
+                self.candidateIndex += 1
+                self.connectToDevice(device)
+            } else if let device = self.currentDevice {
+                // Preserve an explicitly entered address even before its first successful sync.
+                self.connectToDevice(device)
+            } else { self.tryConnectLastKnownDevice() }
         }
         retryWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: workItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
     }
 
     private func fetchContactsIfNeeded(revision: UUID) async {
@@ -549,7 +634,7 @@ class SyncViewModel: ObservableObject {
     var connectionStateMessage: String {
         switch connectionState {
         case .disconnected: return "Saved messages remain available. Choose Sync Now to resume."
-        case .discovering: return "Start sync on your phone and connect both devices to the same Wi-Fi."
+        case .discovering: return "Start sync on your phone and connect both devices to the same Wi-Fi. Select your phone from the menu, or enter its address manually."
         case .connecting: return "Checking the paired phone before fetching messages."
         case .pairing: return pairingError ?? "Enter the pairing code shown on your phone."
         case .syncing: return "\(syncProgress.formatted()) messages checked this pass. Progress is saved as pages finish."

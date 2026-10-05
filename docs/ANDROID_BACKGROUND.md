@@ -14,7 +14,7 @@ Sync does not automatically start from permission approval, activity resume, boo
 | --- | --- |
 | Start sync | Promote immediately, check SMS access, then monitor Wi-Fi. Repeated Start calls do not create another server. |
 | Wi-Fi unavailable | Keep a visible waiting state; create no listener or discovery socket. No mobile-data fallback. |
-| Wi-Fi becomes available | Bind TLS and discovery to that Wi-Fi IPv4 address. Local-only Wi-Fi is supported without an internet-validation requirement. |
+| Wi-Fi becomes available | Bind TLS and discovery to that Wi-Fi IPv4 address, or a non-link-local IPv6 address when IPv4 is unavailable. Local-only Wi-Fi is supported without an internet-validation requirement. |
 | Wi-Fi loss/address change | Invalidate old request admission and callbacks, close old resources, then bind the replacement address. |
 | TLS, port, provider, or discovery initialization fails | Clean up partially created resources and stop the service with an actionable retry message. |
 | SMS access removed | Guard requests with permission/AppOps checks; catch provider denial; stop on provider denial or the periodic permission check. Android may kill the process itself during revocation. |
@@ -23,7 +23,7 @@ Sync does not automatically start from permission approval, activity resume, boo
 | Android timeout callback | Request service termination immediately and enqueue cleanup; never wait for network I/O on the main thread. No normal data-sync timeout is expected for remoteMessaging. |
 | Late startup/connection/sync callback | Ignore callbacks belonging to an invalidated service session. |
 
-Already admitted requests or bytes in flight cannot be retracted. Wi-Fi IPv6-only connectivity and hotspot-specific discovery remain future networking work. A hard process kill provides no cleanup callback; Android reclaims process resources, and the app does not silently restart.
+Already admitted requests or bytes in flight cannot be retracted. IPv6-only binding is implemented but still requires device/network validation; link-local-only Android networks and hotspot-specific discovery remain unsupported/unverified. A hard process kill provides no cleanup callback; Android reclaims process resources, and the app does not silently restart.
 
 ## Validation still required
 

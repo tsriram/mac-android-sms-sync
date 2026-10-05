@@ -3,133 +3,128 @@ import Combine
 
 @MainActor
 class BonjourDiscovery: ObservableObject {
-    @Published var discoveredDevice: DiscoveredDevice?
-    @Published var isScanning = false
+    @Published private(set) var devices: [DiscoveredDevice] = []
+    @Published private(set) var notice: String?
+    @Published private(set) var isScanning = false
 
-    struct DiscoveredDevice {
+    struct DiscoveredDevice: Identifiable {
         let name: String
         let hostName: String
         let port: Int
+        var fingerprint: String? = nil
+        var serviceID: String = "manual"
+        var id: String { serviceID + "|" + hostName + ":" + String(port) }
     }
 
     private var generation = UUID()
+    private var searchFailed = false
     private var browser: NetServiceBrowser?
     private var serviceDelegate: ServiceDelegate?
-    private var foundServices: [NetService] = []
+    private var services: [String: NetService] = [:]
+    private var resolved: [String: [DiscoveredDevice]] = [:]
+    private var refreshTask: Task<Void, Never>?
+
+    private func key(_ service: NetService) -> String { service.domain + "|" + service.type + "|" + service.name }
 
     func startDiscovery() {
         stopDiscovery()
         isScanning = true
-        browser = NetServiceBrowser()
-        serviceDelegate = ServiceDelegate()
         let ticket = generation
-        serviceDelegate?.onServiceFound = { [weak self] service in
+        let delegate = ServiceDelegate()
+        delegate.onEvent = { [weak self] event in
             Task { @MainActor [weak self] in
                 guard let self, self.generation == ticket, self.isScanning else { return }
-                self.handleServiceFound(service)
+                self.handle(event)
             }
         }
-        serviceDelegate?.onServiceResolved = { [weak self] service in
-            Task { @MainActor [weak self] in
-                guard let self, self.generation == ticket, self.isScanning else { return }
-                self.handleServiceResolved(service)
+        serviceDelegate = delegate
+        let browser = NetServiceBrowser()
+        self.browser = browser
+        browser.delegate = delegate
+        browser.searchForServices(ofType: "_smsync._tcp.", inDomain: "local.")
+        refreshTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 30_000_000_000) } catch { return }
+                guard let self, self.generation == ticket else { return }
+                if self.searchFailed {
+                    self.searchFailed = false
+                    self.browser?.stop()
+                    self.browser?.searchForServices(ofType: "_smsync._tcp.", inDomain: "local.")
+                }
+                for service in self.services.values { service.resolve(withTimeout: 5) }
+                if self.devices.isEmpty { self.notice = "No phone found. Start sync on your phone, check Local Network access and Wi-Fi, or connect manually. Guest Wi-Fi or a VPN may block discovery." }
             }
         }
-        browser?.delegate = serviceDelegate
-        browser?.searchForServices(ofType: "_smsync._tcp.", inDomain: "local.")
     }
 
     func stopDiscovery() {
         generation = UUID()
-        browser?.delegate = nil
-        browser?.stop()
-        browser = nil
-        for service in foundServices { service.delegate = nil; service.stop() }
-        serviceDelegate?.onServiceFound = nil
-        serviceDelegate?.onServiceResolved = nil
-        discoveredDevice = nil
-        serviceDelegate = nil
-        foundServices.removeAll()
-        isScanning = false
+        searchFailed = false
+        refreshTask?.cancel(); refreshTask = nil
+        browser?.delegate = nil; browser?.stop(); browser = nil
+        for service in services.values { service.delegate = nil; service.stop() }
+        serviceDelegate?.onEvent = nil; serviceDelegate = nil
+        services.removeAll(); resolved.removeAll()
+        devices = []; notice = nil; isScanning = false
     }
 
-    private func handleServiceFound(_ service: NetService) {
-        guard !foundServices.contains(where: { $0.name == service.name }) else { return }
-        foundServices.append(service)
-        service.delegate = serviceDelegate
-        service.resolve(withTimeout: 5)
+    private func publishDevices() {
+        devices = resolved.values.flatMap { $0 }.sorted { $0.id < $1.id }
     }
 
-    private func handleServiceResolved(_ service: NetService) {
-        guard foundServices.contains(where: { $0 === service }) else { return }
-        let port = service.port
-        let name = service.name
-
-        // Prefer an actual IPv4 address from the resolved record when available.
-        var address: String? = nil
-        if let addresses = service.addresses, !addresses.isEmpty {
-            for data in addresses {
-                var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
-                data.withUnsafeBytes { rawBuffer in
-                    let sockaddr = rawBuffer.bindMemory(to: sockaddr.self)
-                    getnameinfo(
-                        sockaddr.baseAddress,
-                        socklen_t(rawBuffer.count),
-                        &host,
-                        socklen_t(host.count),
-                        nil,
-                        0,
-                        NI_NUMERICHOST
-                    )
+    private func handle(_ event: ServiceDelegate.Event) {
+        switch event {
+        case .found(let service):
+            let id = key(service)
+            guard services[id] == nil else { return }
+            services[id] = service
+            service.delegate = serviceDelegate
+            service.resolve(withTimeout: 5)
+        case .removed(let service):
+            let id = key(service)
+            services.removeValue(forKey: id)?.stop()
+            resolved[id] = nil
+            publishDevices()
+        case .failed(let service):
+            guard services[key(service)] === service else { return }
+            resolved[key(service)] = nil
+            publishDevices()
+            notice = "Could not resolve a phone address. Discovery will retry; you can also enter the address shown on your phone."
+        case .searchFailed:
+            searchFailed = true
+            notice = "Local discovery is unavailable. Check Local Network access in System Settings and your Wi-Fi/VPN settings, then retry or connect manually."
+        case .resolved(let service):
+            guard services[key(service)] === service, (1...65535).contains(service.port) else { return }
+            let txt = service.txtRecordData().map(NetService.dictionary(fromTXTRecord:)) ?? [:]
+            let fingerprint = txt["fingerprint"].flatMap { String(data: $0, encoding: .utf8) }?.lowercased()
+            var hosts: [String] = []
+            for data in service.addresses ?? [] {
+                var buffer = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+                let result = data.withUnsafeBytes { raw -> Int32 in
+                    guard raw.count >= MemoryLayout<sockaddr>.size, let base = raw.baseAddress else { return -1 }
+                    return getnameinfo(base.assumingMemoryBound(to: sockaddr.self), socklen_t(raw.count), &buffer, socklen_t(buffer.count), nil, 0, NI_NUMERICHOST)
                 }
-                let hostStr = String(cString: host)
-                if isIPv4(hostStr) {
-                    address = hostStr
-                    break
-                } else if address == nil {
-                    address = hostStr
-                }
+                if result == 0 { hosts.append(String(cString: buffer)) }
             }
-        }
-
-        let host = address ?? service.hostName
-        guard let resolvedHost = host, !resolvedHost.isEmpty else {
-            print("Bonjour resolve: no usable address for \(name)")
-            return
-        }
-
-        discoveredDevice = DiscoveredDevice(
-            name: name,
-            hostName: resolvedHost,
-            port: port
-        )
-    }
-
-    private func isIPv4(_ value: String) -> Bool {
-        let parts = value.split(separator: ".")
-        guard parts.count == 4 else { return false }
-        return parts.allSatisfy { Int($0) != nil && (0...255).contains(Int($0)!)
+            if let host = service.hostName { hosts.append(host) }
+            let id = key(service)
+            resolved[id] = Array(Set(hosts)).compactMap { host in
+                guard let endpoint = try? PhoneEndpoint(host) else { return nil }
+                return DiscoveredDevice(name: service.name, hostName: endpoint.host, port: service.port,
+                    fingerprint: fingerprint.flatMap { PairingCode.validFingerprint($0) ? $0 : nil }, serviceID: id)
+            }
+            notice = nil
+            publishDevices()
         }
     }
 }
 
 class ServiceDelegate: NSObject, NetServiceDelegate, NetServiceBrowserDelegate {
-    var onServiceFound: ((NetService) -> Void)?
-    var onServiceResolved: ((NetService) -> Void)?
-
-    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
-        onServiceFound?(service)
-    }
-
-    func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
-        print("Bonjour search failed: \(errorDict)")
-    }
-
-    func netServiceDidResolveAddress(_ sender: NetService) {
-        onServiceResolved?(sender)
-    }
-
-    func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) {
-        print("Bonjour resolve failed: \(errorDict)")
-    }
+    enum Event { case found(NetService), removed(NetService), resolved(NetService), failed(NetService), searchFailed }
+    var onEvent: ((Event) -> Void)?
+    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) { onEvent?(.found(service)) }
+    func netServiceBrowser(_ browser: NetServiceBrowser, didRemove service: NetService, moreComing: Bool) { onEvent?(.removed(service)) }
+    func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) { onEvent?(.searchFailed) }
+    func netServiceDidResolveAddress(_ sender: NetService) { onEvent?(.resolved(sender)) }
+    func netService(_ sender: NetService, didNotResolve errorDict: [String: NSNumber]) { onEvent?(.failed(sender)) }
 }

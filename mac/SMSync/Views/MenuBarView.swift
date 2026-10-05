@@ -23,6 +23,29 @@ struct MenuBarView: View {
                 Text(warning).font(.caption).foregroundStyle(.secondary)
             }
 
+            if let notice = viewModel.networkNotice {
+                Text(notice).font(.caption).foregroundStyle(.secondary)
+            }
+
+            if viewModel.needsPhoneSelection && !viewModel.discoveredPhones.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Choose your phone").font(.caption.weight(.semibold))
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(viewModel.discoveredPhones) { device in
+                                Button { viewModel.selectPhone(device) } label: {
+                                    VStack(alignment: .leading) {
+                                        Text(device.name)
+                                        Text("\(device.hostName) · Port \(device.port)").font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }.frame(maxHeight: 110)
+                    Text("Verify the pairing code on the phone you select.").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+
             statsCard
 
             if viewModel.showPairingSheet {
@@ -37,17 +60,20 @@ struct MenuBarView: View {
                 DisclosureGroup(isExpanded: $showManualConnect) {
                     VStack(spacing: 8) {
                         HStack(spacing: 8) {
-                            TextField("IP e.g. 10.0.0.167", text: $manualIP)
+                            TextField("Phone address or hostname", text: $manualIP)
                                 .textFieldStyle(.roundedBorder)
                                 .font(.system(size: 12))
                             Button("Connect") {
                                 viewModel.connectManually(to: manualIP)
-                                manualIP = ""
+                                if viewModel.manualAddressError == nil { manualIP = "" }
                             }
                             .disabled(manualIP.isEmpty)
                             .controlSize(.small)
                         }
-                        Text("Found inside the Android app — the server status line shows the IP.")
+                        if let error = viewModel.manualAddressError {
+                            Text(error).font(.caption).foregroundStyle(.red)
+                        }
+                        Text("Use the address in the Android app. Optional port: phone.local:8484 or [IPv6]:8484.")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)

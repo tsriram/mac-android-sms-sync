@@ -66,6 +66,9 @@ struct ConnectionBanner: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(viewModel.statusTitle).font(.caption.weight(.medium))
                 Text(viewModel.connectionStateMessage).font(.caption).foregroundStyle(.secondary)
+                if let notice = viewModel.networkNotice {
+                    Text(notice).font(.caption).foregroundStyle(.secondary)
+                }
                 if let warning = viewModel.contactWarning {
                     Text(warning).font(.caption).foregroundStyle(.secondary)
                 }

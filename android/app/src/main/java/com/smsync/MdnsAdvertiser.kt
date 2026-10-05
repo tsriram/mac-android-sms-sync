@@ -21,8 +21,8 @@ class MdnsAdvertiser(private val context: Context) {
             }
             val dns = JmDNS.create(InetAddress.getByName(address), "SMSync")
             jmdns = dns // Retain the socket even if registration fails.
-            dns.registerService(ServiceInfo.create("_smsync._tcp.local.", "SMSync", port,
-                0, 0, "syncmode=background"))
+            dns.registerService(ServiceInfo.create("_smsync._tcp.local.", "SMSync-${android.os.Build.MODEL}", port,
+                0, 0, mapOf("syncmode" to "background", "fingerprint" to TlsIdentity.fingerprint())))
         } catch (error: Exception) {
             deregister()
             throw error

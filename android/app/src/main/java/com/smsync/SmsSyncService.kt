@@ -23,6 +23,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.PermissionChecker
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.util.concurrent.Executors
 
 /** User-started remote messaging. All lifecycle decisions are made on the main thread. */
@@ -125,9 +126,10 @@ class SmsSyncService : Service() {
     private fun observeNetworks() {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
-                val address = properties.linkAddresses.map { it.address }
-                    .filterIsInstance<Inet4Address>().firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
-                    ?.hostAddress
+                val usable = properties.linkAddresses.map { it.address }
+                    .filter { !it.isLoopbackAddress && !it.isLinkLocalAddress && !it.isAnyLocalAddress }
+                val address = (usable.filterIsInstance<Inet4Address>().firstOrNull()
+                    ?: usable.filterIsInstance<Inet6Address>().firstOrNull())?.hostAddress
                 if (address == null) addresses.remove(network) else addresses[network] = address
                 selectNetwork()
             }
@@ -207,7 +209,7 @@ class SmsSyncService : Service() {
         main.post {
             if (isCurrent(ticket)) {
                 isClientConnected = session?.server?.hasClients == true
-                publish(if (isClientConnected) "Connected to Mac" else "Ready for your Mac at $currentAddress:8484")
+                publish(if (isClientConnected) "Connected to Mac" else "Ready for your Mac at ${currentAddress?.let { if (it.contains(':')) "[$it]" else it }}:8484")
             }
         }
     }

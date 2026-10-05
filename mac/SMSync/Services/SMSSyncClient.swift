@@ -102,11 +102,7 @@ class SMSSyncClient: ObservableObject {
     }
 
     func configure(host: String, port: Int) {
-        var components = URLComponents()
-        components.scheme = "https"
-        components.host = host
-        components.port = port
-        baseURL = (1...65535).contains(port) ? components.url?.absoluteString : nil
+        baseURL = (1...65535).contains(port) ? PhoneEndpoint.url(scheme: "https", host: host, port: port)?.absoluteString : nil
     }
 
     func fetchDeviceInfo() async throws -> DeviceInfo {
