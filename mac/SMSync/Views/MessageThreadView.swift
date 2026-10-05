@@ -19,7 +19,7 @@ struct MessageThreadView: View {
     private struct LoadKey: Hashable { let cursor: SMSDatabase.MessageCursor?; let revision: Int; let retry: Int }
 
     private var contactName: String {
-        let name = ContactResolver.shared.displayName(for: conversation.contactName)
+        let name = ContactResolver.shared.displayName(for: conversation.contactName, deviceID: conversation.deviceID)
         return conversation.isLegacyArchive ? name + " (Archived)" : name
     }
 

@@ -72,7 +72,7 @@ struct ConversationListView: View {
             return database.conversations
         }
         return database.conversations.filter {
-            let name = contacts.displayName(for: $0.contactName)
+            let name = contacts.displayName(for: $0.contactName, deviceID: $0.deviceID)
             return name.localizedCaseInsensitiveContains(searchText)
                 || $0.contactName.localizedCaseInsensitiveContains(searchText)
                 || $0.preview.localizedCaseInsensitiveContains(searchText)
@@ -85,7 +85,7 @@ struct ConversationRow: View {
     @ObservedObject private var contacts = ContactResolver.shared
 
     private var contactName: String {
-        let name = contacts.displayName(for: conversation.contactName)
+        let name = contacts.displayName(for: conversation.contactName, deviceID: conversation.deviceID)
         return conversation.isLegacyArchive ? name + " (Archived)" : name
     }
 

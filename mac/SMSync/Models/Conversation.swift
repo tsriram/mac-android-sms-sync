@@ -8,5 +8,13 @@ struct Conversation: Identifiable, Hashable, Sendable {
     let lastMessageDate: Date
     let messageCount: Int
     let unreadCount: Int
+    // New thread keys are prefixed with the verified certificate fingerprint.
+    // Unscoped archives must never borrow a paired phone's address book.
+    var deviceID: String? {
+        guard let separator = id.firstIndex(of: ":") else { return nil }
+        let identity = String(id[..<separator])
+        guard identity.count == 64, identity.allSatisfy({ $0.isHexDigit }) else { return nil }
+        return identity
+    }
     var isLegacyArchive: Bool { !id.contains(":") }
 }

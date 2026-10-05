@@ -98,10 +98,10 @@ struct MenuBarView: View {
                 actionRow(title: "Open Full Window", symbol: "macwindow") {
                     openMainWindow()
                 }
-                actionRow(title: "Unpair Phone…", symbol: "link.badge.minus", disabled: viewModel.deviceName == nil || viewModel.isRevokingAccess) {
+                actionRow(title: "Unpair Phone…", symbol: "link.badge.minus", disabled: viewModel.deviceName == nil || viewModel.isRevokingAccess || viewModel.isClearingHistory) {
                     confirmUnpair = true
                 }
-                actionRow(title: viewModel.isClearingHistory ? "Clearing history…" : "Clear Local Cache…", symbol: "trash", disabled: !database.isReady || viewModel.isClearingHistory) {
+                actionRow(title: viewModel.isClearingHistory ? "Clearing history…" : "Clear Local Data…", symbol: "trash", disabled: !database.isReady || viewModel.isClearingHistory || viewModel.isRevokingAccess) {
                     confirmClearCache = true
                 }
                 actionRow(title: "Quit SMSync", symbol: "power") {
@@ -113,18 +113,18 @@ struct MenuBarView: View {
         .padding(14)
         .frame(width: 300)
         .confirmationDialog("Revoke this Mac’s access to your phone?", isPresented: $confirmUnpair) {
-            Button("Unpair Phone", role: .destructive) { viewModel.unpair() }
+            Button("Unpair and Keep Local Data", role: .destructive) { viewModel.unpair() }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your phone must be online. Existing local messages remain until you clear the cache.")
+            Text("Your phone must be online. Messages and contact names stay on this Mac. Use Clear Local Data to remove saved data for all phones.")
         }
-        .alert("Clear Local Cache?", isPresented: $confirmClearCache) {
-            Button("Clear Cache", role: .destructive) {
+        .alert("Clear Local Data?", isPresented: $confirmClearCache) {
+            Button("Clear Data", role: .destructive) {
                 viewModel.clearLocalHistory()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("All synced SMS data will be deleted from this Mac and re-fetched on the next Sync. Your phone is untouched.")
+            Text("All saved messages, sync progress, and contact names for every phone will be removed from this Mac. Sync will pause. Pairing is kept, and Sync Now will download data again. Your phone is untouched.")
         }
     }
 
@@ -196,7 +196,7 @@ struct MenuBarView: View {
         HStack(spacing: 0) {
             statTile(value: "\(viewModel.messagesSynced)", label: "Saved SMS")
             statDivider
-            statTile(value: "\(contacts.phoneContactCount)", label: "Contacts")
+            statTile(value: "\(contacts.contactCount(deviceID: viewModel.pairedDeviceID))", label: "Contacts")
             statDivider
             TimelineView(.periodic(from: .now, by: 30)) { _ in
                 statTile(value: lastSyncShort, label: "Last completed")

@@ -47,6 +47,7 @@ class SyncViewModel: ObservableObject {
     private let syncClient = SMSSyncClient()
     private let webSocketManager = WebSocketManager()
     private let pairingManager = PairingManager()
+    var pairedDeviceID: String? { pairingManager.fingerprint }
     private let database = SMSDatabase.shared
     private var cancellables = Set<AnyCancellable>()
 
@@ -90,6 +91,7 @@ class SyncViewModel: ObservableObject {
 
     func syncNow() {
         guard canSync else { return }
+        ContactResolver.shared.requestRefresh(deviceID: pairingManager.fingerprint)
         verifiedHistoryRevision = nil
         reconnectAttempt = 0
         retryWorkItem?.cancel(); retryWorkItem = nil
@@ -480,19 +482,22 @@ class SyncViewModel: ObservableObject {
     }
 
     private func fetchContactsIfNeeded(revision: UUID) async {
-        guard ContactResolver.shared.phoneContactCount == 0 else { return }
+        guard let identity = pairingManager.fingerprint else { return }
+        await ContactResolver.shared.waitUntilLoaded()
+        guard !Task.isCancelled, connectionRevision == revision, wantsConnection,
+              ContactResolver.shared.needsRefresh(deviceID: identity) else { return }
         do {
             let contacts = try await syncClient.fetchContacts()
             try Task.checkCancellation()
             guard connectionRevision == revision, wantsConnection else { return }
-            ContactResolver.shared.setPhoneContacts(contacts.contacts)
+            ContactResolver.shared.setPhoneContacts(contacts.contacts, deviceID: identity)
             contactWarning = nil
         } catch SMSSyncClient.SyncError.unauthorized {
             guard !Task.isCancelled, connectionRevision == revision, wantsConnection else { return }
             requirePairing()
         } catch {
             guard !Task.isCancelled, connectionRevision == revision, wantsConnection else { return }
-            contactWarning = "Contact names are unavailable. Check Contacts access on your phone. Messages are still available; names will be retried on the next sync."
+            contactWarning = "Contact names could not be refreshed. Saved names may be out of date. Check Contacts access on your phone; names will be retried on the next sync."
         }
     }
 
@@ -575,6 +580,7 @@ class SyncViewModel: ObservableObject {
         clearTask = Task {
             defer { isClearingHistory = false; clearTask = nil }
             do {
+                try await ContactResolver.shared.clearCache()
                 try await database.clearCache()
                 messagesSynced = 0
                 lastSyncDate = nil
@@ -675,7 +681,7 @@ class SyncViewModel: ObservableObject {
         case .polling: return "Live updates are unavailable. Checking messages every 10 seconds while reconnecting."
         case .recovering(let message), .error(let message): return message
         case .revoking: return "Waiting for your phone to confirm removal of this Mac."
-        case .clearing: return "Sync is paused while saved messages are removed."
+        case .clearing: return "Sync is paused while saved messages and contact names are removed."
         }
     }
 }
