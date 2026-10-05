@@ -4,11 +4,15 @@ struct ContentView: View {
     @EnvironmentObject private var viewModel: SyncViewModel
 
     var body: some View {
-        MainWindowView(viewModel: viewModel)
+        Group {
+            if viewModel.showSetup { OnboardingView(viewModel: viewModel) }
+            else { MainWindowView(viewModel: viewModel) }
+        }
+            .background(MainWindowRegistration())
             .sheet(isPresented: $viewModel.showPairingSheet) {
                 PairingView(viewModel: viewModel)
             }
-            .alert("Error", isPresented: .constant(viewModel.errorMessage != nil)) {
+            .alert("Error", isPresented: Binding(get: { viewModel.errorMessage != nil }, set: { if !$0 { viewModel.errorMessage = nil } })) {
                 Button("OK") { viewModel.errorMessage = nil }
             } message: {
                 Text(viewModel.errorMessage ?? "")

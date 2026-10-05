@@ -99,6 +99,10 @@ struct MenuBarView: View {
                 actionRow(title: "Open Full Window", symbol: "macwindow") {
                     openMainWindow()
                 }
+                actionRow(title: "Set Up Phone…", symbol: "iphone") {
+                    viewModel.beginSetup()
+                    openMainWindow()
+                }
                 actionRow(title: "Manage Local Data…", symbol: "externaldrive") {
                     showLocalData = true
                 }
@@ -260,10 +264,7 @@ struct MenuBarView: View {
     }
 
     private func openMainWindow() {
-        NSApp.activate(ignoringOtherApps: true)
-        if let window = NSApp.windows.first(where: { $0.title == "SMSync" }) {
-            window.makeKeyAndOrderFront(nil)
-        }
+        MainWindowController.shared.show()
     }
 
     struct MenuBarPairingView: View {

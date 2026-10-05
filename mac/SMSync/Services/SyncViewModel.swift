@@ -9,6 +9,26 @@ class SyncViewModel: ObservableObject {
 
     @Published private(set) var connectionState: ConnectionState = .disconnected
     @Published var deviceName: String?
+    @Published private(set) var showSetup = false
+    @Published private(set) var setupSearchStarted = false
+
+    func beginSetup() { showSetup = true }
+
+    func findSetupPhone() {
+        guard canSync else { return }
+        setupSearchStarted = true
+        syncNow()
+    }
+
+    func leaveSetup(pauseSync: Bool) {
+        if pauseSync {
+            disconnect()
+            UserDefaults.standard.set(true, forKey: "onboarding.paused")
+        }
+        UserDefaults.standard.set(true, forKey: "onboarding.dismissed")
+        showSetup = false
+    }
+
     @Published private(set) var lastSyncDate: Date?
     @Published private(set) var messagesSynced: Int = 0
     @Published var showPairingSheet = false
@@ -101,6 +121,7 @@ class SyncViewModel: ObservableObject {
         guard canSync else { return }
         maintenanceNotice = nil
         UserDefaults.standard.set(false, forKey: "syncPausedAfterMaintenance")
+        UserDefaults.standard.set(false, forKey: "onboarding.paused")
         ContactResolver.shared.requestRefresh(deviceID: pairingManager.fingerprint)
         verifiedHistoryRevision = nil
         reconnectAttempt = 0
@@ -128,9 +149,12 @@ class SyncViewModel: ObservableObject {
 
     init() {
         wantsConnection = !UserDefaults.standard.bool(forKey: "syncPausedAfterMaintenance")
+            && !UserDefaults.standard.bool(forKey: "onboarding.paused")
         do { try pairingManager.checkPairingStatus() }
         catch { errorMessage = error.localizedDescription }
         deviceName = pairingManager.pairedDeviceName
+        showSetup = !pairingManager.isPaired && !UserDefaults.standard.bool(forKey: "onboarding.dismissed")
+        if showSetup { wantsConnection = false }
         syncClient.configureSecurity(fingerprint: pairingManager.fingerprint, deviceToken: pairingManager.deviceToken)
 
         webSocketManager.$isConnected.removeDuplicates().sink { [weak self] connected in
@@ -280,6 +304,7 @@ class SyncViewModel: ObservableObject {
             manualAddressError = nil
             maintenanceNotice = nil
             UserDefaults.standard.set(false, forKey: "syncPausedAfterMaintenance")
+            UserDefaults.standard.set(false, forKey: "onboarding.paused")
             wantsConnection = true
             reconnectAttempt = 0
             connectToDevice(.init(name: pairingManager.pairedDeviceName ?? "Android Phone", hostName: endpoint.host, port: endpoint.port))
@@ -287,7 +312,11 @@ class SyncViewModel: ObservableObject {
     }
 
     func selectPhone(_ device: BonjourDiscovery.DiscoveredDevice) {
-        guard !pairingManager.isPaired, !isPairingInProgress else { return }
+        guard !maintenanceBlocked, !isClearingHistory, !isRevokingAccess,
+              database.isReady, !pairingManager.isPaired, !isPairingInProgress else { return }
+        setupSearchStarted = true
+        UserDefaults.standard.set(false, forKey: "onboarding.paused")
+        UserDefaults.standard.set(false, forKey: "syncPausedAfterMaintenance")
         wantsConnection = true
         reconnectAttempt = 0
         connectToDevice(device)
@@ -722,7 +751,8 @@ class SyncViewModel: ObservableObject {
     func retryStorage() {
         guard !isClearingHistory, !isRevokingAccess, !database.isOpening else { return }
         disconnect()
-        wantsConnection = !maintenanceBlocked
+        wantsConnection = !maintenanceBlocked && (!showSetup || setupSearchStarted || pairedDeviceID != nil)
+            && !UserDefaults.standard.bool(forKey: "onboarding.paused")
         let revision = connectionRevision
         storageRetryTask = Task {
             defer { if connectionRevision == revision { storageRetryTask = nil } }

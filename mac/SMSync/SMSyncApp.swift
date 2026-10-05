@@ -9,6 +9,12 @@ struct SMSyncApp: App {
             ContentView()
                 .environmentObject(SyncViewModel.shared)
         }
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Open SMSync") { MainWindowController.shared.show() }
+                    .keyboardShortcut("n", modifiers: .command)
+            }
+        }
     }
 }
 
@@ -21,11 +27,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         setupMenuBar()
-        hideMainWindow()
+        MainWindowController.shared.appDidLaunch()
     }
 
-    private func hideMainWindow() {
-        NSApp.windows.first(where: { $0.title == "SMSync" })?.orderOut(nil)
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        MainWindowController.shared.show()
+        return false
     }
 
     private func setupMenuBar() {
@@ -41,6 +48,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // The coordinator starts only after storage and pending deletion recovery are ready.
         popover.contentViewController = NSHostingController(rootView: MenuBarView(viewModel: viewModel!))
         popover.behavior = .transient
+        MainWindowController.shared.closePopover = { [weak self] in self?.popover.performClose(nil) }
     }
 
     @objc func togglePopover() {
@@ -51,7 +59,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
-            hideMainWindow()
         }
     }
 }

@@ -23,7 +23,7 @@ Source: implementation review, 2026-10-03. Work through these items in order, on
 
 ## P1 — Finished user experience
 
-- [ ] 14. Guided onboarding. Android setup implemented: scope/privacy disclosure, required SMS access, independent optional Contacts/notification controls, denial/settings recovery, and readiness-based start/pair guidance. Still required: Mac first-run walkthrough, phone selection/verification, initial import and empty states, an explicit offline-history route, and physical UX/accessibility acceptance. See `docs/ONBOARDING.md`.
+- [ ] 14. Guided onboarding. Implementation complete: Android scope/privacy disclosure, staged required/optional permissions, denial/settings recovery, and readiness guidance; Mac visible first-run setup, explicit discovery, phone selection with existing verified pairing, initial import/empty states, and persistent offline-history access. Physical UX, lifecycle, permission/interruption, and accessibility acceptance remain required; see `docs/ONBOARDING.md`.
 - [ ] 15. Unified pairing UX. Shared cancellation and state, device names, PIN expiry/regeneration, progress, actionable errors, and success confirmation. Item 2 introduced one shared Mac pairing form; improve transfer of the full identity-bearing code (for example, QR scanning) and validate the flow with users.
 - [ ] 16. Correct conversation behavior. Stable group IDs, correct day boundaries, local read state, scroll preservation, and sensible new-message following.
 - [ ] 17. Message interactions and OTPs. Fix OTP capture groups; add text selection, copying, links, keyboard actions, and full-history search with navigation to results.

@@ -22,7 +22,7 @@ struct MainWindowView: View {
                 MessageThreadView(conversation: conversation)
                     .id(conversation.id)
             } else {
-                EmptyConversationView()
+                EmptyConversationView(viewModel: viewModel, hasConversations: !database.conversations.isEmpty)
             }
         }
         .safeAreaInset(edge: .top) {
@@ -31,29 +31,56 @@ struct MainWindowView: View {
                 ConnectionBanner(viewModel: viewModel)
             }
         }
+        .toolbar {
+            Button("Set Up Phone") { viewModel.beginSetup() }
+        }
         .frame(minWidth: 800, minHeight: 500)
     }
 }
 
 struct EmptyConversationView: View {
+    @ObservedObject var viewModel: SyncViewModel
+    @ObservedObject private var database = SMSDatabase.shared
+    let hasConversations: Bool
+
+    private var title: String {
+        if database.storageError != nil { return "Saved history needs attention" }
+        if !database.isReady { return "Opening saved history" }
+        if hasConversations { return "Choose a conversation" }
+        if viewModel.isSyncInProgress { return "Fetching your messages" }
+        return "No saved messages yet"
+    }
+
+    private var detail: String {
+        if database.storageError != nil { return "Saved history needs attention. Use the storage recovery controls above." }
+        if !database.isReady { return "Your saved messages will appear when local history is ready." }
+        if hasConversations { return "Select a conversation in the sidebar. Saved messages are readable even when your phone is offline." }
+        if viewModel.isSyncInProgress { return "Messages will appear as they are saved. You can pause and resume without starting over." }
+        if viewModel.lastSyncDate != nil { return "No SMS messages are saved from the last completed sync. RCS chats and MMS attachments are not included." }
+        return "Set up your Android phone to read SMS here. If you have already paired, choose Sync Now when your phone is available." }
+
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "message.fill")
-                .font(.system(size: 56))
-                .foregroundStyle(.secondary)
-            Text("No Conversation Selected")
-                .font(.title3)
-                .foregroundStyle(.secondary)
+        VStack(spacing: 14) {
+            Image(systemName: "message.fill").font(.system(size: 48)).foregroundStyle(.secondary)
+            Text(title).font(.title2).accessibilityAddTraits(.isHeader)
+            Text(detail).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .frame(maxWidth: 380).fixedSize(horizontal: false, vertical: true)
+            if viewModel.isSyncInProgress {
+                ProgressView()
+                Text("\(viewModel.syncProgress.formatted()) messages checked this pass").font(.caption)
+            }
+            if !hasConversations && database.isReady {
+                HStack {
+                    Button("Set Up Phone") { viewModel.beginSetup() }
+                    if viewModel.pairedDeviceID != nil {
+                        Button("Sync Now") { viewModel.syncNow() }.disabled(!viewModel.canSync)
+                    }
+                }
+            }
         }
+        .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            LinearGradient(
-                colors: [Color(nsColor: .textBackgroundColor),
-                         Color(nsColor: .windowBackgroundColor)],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 
