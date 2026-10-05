@@ -21,6 +21,25 @@ class LocalServer(
     private val onSmsAccessLost: () -> Unit = {}
 ) : NanoWSD(hostname, 8484) {
 
+    private val requests = BoundedRequestRunner()
+    private val membershipLock = Any()
+    private val deadlines = java.util.concurrent.ScheduledThreadPoolExecutor(1) { task ->
+        Thread(task, "smsync-write-deadline").apply { isDaemon = true }
+    }.apply { removeOnCancelPolicy = true }
+    init { setAsyncRunner(requests) }
+
+    // Close the socket before stream cleanup, without waiting for a WebSocket close frame.
+    override fun createClientHandler(socket: java.net.Socket, input: java.io.InputStream): ClientHandler =
+        OwnedClientHandler(socket, input)
+
+    private inner class OwnedClientHandler(val socket: java.net.Socket, input: java.io.InputStream) : ClientHandler(input, socket) {
+        override fun close() {
+            runCatching { socket.close() }
+            super.close()
+        }
+        fun enableLiveTimeout() { socket.soTimeout = 45_000 }
+    }
+
     private val wsClients = java.util.concurrent.CopyOnWriteArraySet<SmsWebSocket>()
     private val handler by lazy { Handler(Looper.getMainLooper()) }
 
@@ -223,28 +242,27 @@ class LocalServer(
                     if (closed || !isAvailable()) return@execute
                     if (authManager.isAuthorized(client.authorization)) {
                         try { client.send("{\"event\":\"sync_required\"}") }
-                        catch (_: IOException) { wsClients.remove(client) }
+                        catch (_: IOException) { client.abort() }
                     }
                 }
             }
         } catch (_: java.util.concurrent.RejectedExecutionException) {
             delivery.queue.clear()
-            asyncRunner.closeAll()
-            wsClients.clear()
-            handler.post { onClientDisconnected() }
+            wsClients.toList().forEach { it.abort() }
         }
     }
 
     fun closeRevokedClients() {
         wsClients.filter { !authManager.isAuthorized(it.authorization) }.forEach { client ->
-            wsClients.remove(client)
-            runCatching { client.close(NanoWSD.WebSocketFrame.CloseCode.PolicyViolation, "Pairing revoked", false) }
+            client.abort()
         }
     }
 
     override fun stop() {
         closed = true
         delivery.shutdownNow()
+        deadlines.shutdownNow()
+        requests.shutdown()
         // Close raw sockets first; do not wait for a close frame behind a stalled write.
         try { super.stop() } finally { wsClients.clear() }
     }
@@ -257,16 +275,33 @@ class LocalServer(
 
     inner class SmsWebSocket(handshake: IHTTPSession) : NanoWSD.WebSocket(handshake) {
         val authorization = handshake.headers["authorization"]
+        private val owner = requests.current.get()
+        fun abort() {
+            wsClients.remove(this)
+            owner?.close()
+            handler.post { onClientDisconnected() }
+        }
+        override fun sendFrame(frame: NanoWSD.WebSocketFrame) {
+            val deadline = try {
+                deadlines.schedule({ abort() }, 3, java.util.concurrent.TimeUnit.SECONDS)
+            } catch (_: java.util.concurrent.RejectedExecutionException) { throw IOException("Sync stopped") }
+            try { super.sendFrame(frame) }
+            finally { deadline.cancel(false) }
+        }
+
         override fun onOpen() {
-            if (closed || !isAvailable() || !authManager.withAuthorization(authorization) { wsClients.add(this) }) {
-                close(NanoWSD.WebSocketFrame.CloseCode.PolicyViolation, "Pairing revoked", false)
-                return
+            try { (owner as? OwnedClientHandler)?.enableLiveTimeout() }
+            catch (_: IOException) { abort(); return }
+            var admitted = false
+            val authorized = authManager.withAuthorization(authorization) {
+                synchronized(membershipLock) {
+                    if (!closed && isAvailable() && wsClients.size < 4) {
+                        wsClients.add(this)
+                        admitted = true
+                    }
+                }
             }
-            if (closed || !isAvailable()) {
-                wsClients.remove(this)
-                close(NanoWSD.WebSocketFrame.CloseCode.GoingAway, "Sync paused", false)
-                return
-            }
+            if (!authorized || !admitted || closed || !isAvailable()) { abort(); return }
             handler.post { onClientConnected() }
         }
 
@@ -281,10 +316,7 @@ class LocalServer(
 
         override fun onPong(frame: NanoWSD.WebSocketFrame?) {}
 
-        override fun onException(exception: IOException) {
-            wsClients.remove(this)
-            handler.post { onClientDisconnected() }
-        }
+        override fun onException(exception: IOException) { abort() }
 
         override fun onMessage(message: NanoWSD.WebSocketFrame?) {
             // Client messages not handled in V1

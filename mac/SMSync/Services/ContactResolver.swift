@@ -1,20 +1,29 @@
 import Foundation
 
+@MainActor
 class ContactResolver: ObservableObject {
     static let shared = ContactResolver()
 
-    @Published var phoneContactCache: [String: String] = [:]
+    @Published private(set) var phoneContactCache: [String: String] = [:]
     @Published private(set) var phoneContactCount = 0
 
-    private var cacheURL: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = base.appendingPathComponent("SMSync", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir.appendingPathComponent("contact-cache.json")
-    }
+    @Published private(set) var storageWarning: String?
+    private let disk = ContactCacheDisk()
+    private var revision = 0
+    private var loadTask: Task<Void, Never>?
+    private var saveTask: Task<Void, Never>?
+    private var pendingSave: [String: String]?
 
     init() {
-        loadCache()
+        loadTask = Task { [weak self, disk] in
+            let result = await disk.load()
+            guard let self else { return }
+            defer { self.loadTask = nil }
+            guard self.revision == 0 else { return }
+            self.phoneContactCache = result.cache
+            self.phoneContactCount = result.cache.count
+            self.storageWarning = result.failed ? "Saved contact names could not be opened. Sync can fetch them again." : nil
+        }
     }
 
     func setPhoneContacts(_ contacts: [SMSSyncClient.ContactJSON]) {
@@ -26,9 +35,10 @@ class ContactResolver: ObservableObject {
                 cache[normalized] = contact.name
             }
         }
+        revision += 1
         phoneContactCache = cache
         phoneContactCount = cache.count
-        saveCache()
+        enqueueSave(cache)
     }
 
     func lookupName(for phoneNumber: String) -> String? {
@@ -68,23 +78,45 @@ class ContactResolver: ObservableObject {
         return digits
     }
 
-    private func saveCache() {
-        do {
-            let data = try JSONEncoder().encode(phoneContactCache)
-            try data.write(to: cacheURL, options: .atomic)
-        } catch {
-            print("Failed to save contact cache: \(error)")
+    private func enqueueSave(_ cache: [String: String]) {
+        pendingSave = cache
+        guard saveTask == nil else { return }
+        saveTask = Task { [weak self] in
+            guard let self else { return }
+            while let snapshot = self.pendingSave {
+                self.pendingSave = nil
+                let saved = await self.disk.save(snapshot)
+                self.storageWarning = saved ? nil : "Contact names are available now but could not be saved for the next launch."
+            }
+            self.saveTask = nil
         }
     }
+}
 
-    private func loadCache() {
-        guard let data = try? Data(contentsOf: cacheURL) else { return }
-        do {
-            let cache = try JSONDecoder().decode([String: String].self, from: data)
-            phoneContactCache = cache
-            phoneContactCount = cache.count
-        } catch {
-            print("Failed to load contact cache: \(error)")
+/// Synchronous file operations are isolated from the UI executor and serialized here.
+private actor ContactCacheDisk {
+    private func cacheURL() throws -> URL {
+        guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            throw CocoaError(.fileNoSuchFile)
         }
+        let dir = base.appendingPathComponent("SMSync", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("contact-cache.json")
+    }
+
+    func save(_ cache: [String: String]) -> Bool {
+        do {
+            let data = try JSONEncoder().encode(cache)
+            try data.write(to: cacheURL(), options: .atomic)
+            return true
+        } catch { return false }
+    }
+
+    func load() -> (cache: [String: String], failed: Bool) {
+        do {
+            let url = try cacheURL()
+            guard FileManager.default.fileExists(atPath: url.path) else { return ([:], false) }
+            return (try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url)), false)
+        } catch { return ([:], true) }
     }
 }

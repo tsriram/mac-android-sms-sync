@@ -58,6 +58,7 @@ struct EmptyConversationView: View {
 }
 
 struct ConnectionBanner: View {
+    @ObservedObject private var contacts = ContactResolver.shared
     @ObservedObject var viewModel: SyncViewModel
 
     var body: some View {
@@ -68,6 +69,9 @@ struct ConnectionBanner: View {
                 Text(viewModel.connectionStateMessage).font(.caption).foregroundStyle(.secondary)
                 if let notice = viewModel.networkNotice {
                     Text(notice).font(.caption).foregroundStyle(.secondary)
+                }
+                if let warning = contacts.storageWarning {
+                    Text(warning).font(.caption).foregroundStyle(.secondary)
                 }
                 if let warning = viewModel.contactWarning {
                     Text(warning).font(.caption).foregroundStyle(.secondary)

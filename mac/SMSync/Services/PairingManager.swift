@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 
+@MainActor
 class PairingManager: ObservableObject {
     @Published private(set) var isPaired = false
     @Published private(set) var pairedDeviceName: String?

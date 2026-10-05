@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MenuBarView: View {
+    @ObservedObject private var contacts = ContactResolver.shared
     @ObservedObject private var database = SMSDatabase.shared
     @ObservedObject var viewModel: SyncViewModel
     @State private var manualIP = ""
@@ -20,6 +21,10 @@ struct MenuBarView: View {
             }
 
             if let warning = viewModel.contactWarning {
+                Text(warning).font(.caption).foregroundStyle(.secondary)
+            }
+
+            if let warning = contacts.storageWarning {
                 Text(warning).font(.caption).foregroundStyle(.secondary)
             }
 
@@ -191,7 +196,7 @@ struct MenuBarView: View {
         HStack(spacing: 0) {
             statTile(value: "\(viewModel.messagesSynced)", label: "Saved SMS")
             statDivider
-            statTile(value: "\(ContactResolver.shared.phoneContactCount)", label: "Contacts")
+            statTile(value: "\(contacts.phoneContactCount)", label: "Contacts")
             statDivider
             TimelineView(.periodic(from: .now, by: 30)) { _ in
                 statTile(value: lastSyncShort, label: "Last completed")
