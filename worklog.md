@@ -251,3 +251,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - A single SQL batch update runs on the serial sync/deletion writer. Rows imported after the action retain their default flag, including late historical backfill. Summary refreshes remain generation guarded, and failures use existing storage recovery with a visible error. Phone-scoped thread predicates isolate matching SMS IDs across devices.
 - Validation: Mac `swift build` and `git diff --check` passed. No tests were added or run. Schema upgrades, relaunch, read-status changes, sync/deletion races, failure recovery, and multi-phone isolation still require runtime acceptance.
 - Updated TODO, persistence documentation, and conversation guidance. Item 16 remains partial; group identity/day-boundary review is the next logical change.
+
+## 2026-10-05 — Keep conversation groups and day labels consistent
+
+- Commit subject: `fix: refresh conversation calendar boundaries and labels`
+- Completed item 16 implementation review by explicitly scoping message-group and date-separator IDs to their thread. Appending within an existing group keeps its first-message identity; phone and archive identities remain distinct.
+- Grouping and relative-day labels now share one calendar/timezone. Yesterday uses calendar-day subtraction, including daylight-saving boundaries. The grouping gap calculation converts timestamps before subtracting to avoid integer overflow.
+- Added minute-based label refresh without resetting page identity, plus timezone/locale notification handling to regroup the displayed snapshot. Date formatting uses the same calendar/timezone. Timezone changes can legitimately change layout; exact pixel preservation across calendar regrouping is not claimed.
+- Validation: final Mac `swift build` and `git diff --check` passed. A repository-root build invocation found no Package.swift; the Mac-directory builds succeeded. No tests were added or run. Midnight/DST/year boundaries, timezone/locale changes, stable append behavior, and scroll preservation still require runtime acceptance.
+- Updated TODO and conversation documentation. Item 16 implementation is complete but remains unchecked pending acceptance, including the read-state migration checks from the preceding commit. Next implementation item: message interactions, OTPs, and search (item 17).

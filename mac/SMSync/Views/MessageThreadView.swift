@@ -67,7 +67,7 @@ struct MessageThreadView: View {
                 }
                 if loading && messages.isEmpty { ProgressView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity) }
                 else {
-                    MessageScrollView(groups: MessageGroup.build(from: messages), scrollRevision: scrollRevision) { atBottom in
+                    MessageScrollView(messages: messages, threadID: conversation.id, scrollRevision: scrollRevision) { atBottom in
                         followingLatest = atBottom
                         if atBottom && before == nil && pendingPage != nil { showPendingPage() }
                     }.id(pageID)
@@ -195,7 +195,9 @@ private struct ThreadBottomPreference: PreferenceKey {
 }
 
 struct MessageScrollView: View {
-    let groups: [MessageGroup]
+    let messages: [SMSMessage]
+    let threadID: String
+    @State private var displayCalendar = Calendar.current
     let scrollRevision: Int
     let onBottomChanged: (Bool) -> Void
     @State private var bottomY: CGFloat = .infinity
@@ -203,49 +205,58 @@ struct MessageScrollView: View {
     private let bottomID = "thread-bottom"
 
     var body: some View {
-        GeometryReader { geometry in
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 3) {
-                        ForEach(groups) { group in
-                            if group.isDateSeparator {
-                                DateSeparator(day: group.date)
-                            } else {
-                                MessageGroupView(group: group)
+        TimelineView(.periodic(from: .now, by: 60)) { timeline in
+            let groups = MessageGroup.build(from: messages, threadID: threadID, calendar: displayCalendar)
+            GeometryReader { geometry in
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(spacing: 3) {
+                            ForEach(groups) { group in
+                                if group.isDateSeparator {
+                                    DateSeparator(day: group.date, now: timeline.date, calendar: displayCalendar)
+                                } else {
+                                    MessageGroupView(group: group)
+                                }
                             }
+                            Color.clear.frame(height: 1).id(bottomID)
                         }
-                        Color.clear.frame(height: 1).id(bottomID)
-                    }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity)
-                    .background(
-                        GeometryReader { content in
-                            Color.clear.preference(key: ThreadBottomPreference.self,
-                                value: content.frame(in: .named(viewport)).maxY)
-                        }
-                    )
-                    .background(
-                        LinearGradient(
-                            colors: [Color(nsColor: .textBackgroundColor),
-                                     Color(nsColor: .windowBackgroundColor)],
-                            startPoint: .top,
-                            endPoint: .bottom
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 12)
+                        .frame(maxWidth: .infinity)
+                        .background(
+                            GeometryReader { content in
+                                Color.clear.preference(key: ThreadBottomPreference.self,
+                                    value: content.frame(in: .named(viewport)).maxY)
+                            }
                         )
-                    )
+                        .background(
+                            LinearGradient(
+                                colors: [Color(nsColor: .textBackgroundColor),
+                                         Color(nsColor: .windowBackgroundColor)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                    }
+                    .coordinateSpace(name: viewport)
+                    .onPreferenceChange(ThreadBottomPreference.self) { bottom in
+                        guard bottom.isFinite else { return }
+                        bottomY = bottom
+                        onBottomChanged(bottom <= geometry.size.height + 24)
+                    }
+                    .onChange(of: geometry.size.height) { height in
+                        if bottomY.isFinite { onBottomChanged(bottomY <= height + 24) }
+                    }
+                    .onAppear { proxy.scrollTo(bottomID, anchor: .bottom) }
+                    .onChange(of: scrollRevision) { _ in proxy.scrollTo(bottomID, anchor: .bottom) }
                 }
-                .coordinateSpace(name: viewport)
-                .onPreferenceChange(ThreadBottomPreference.self) { bottom in
-                    guard bottom.isFinite else { return }
-                    bottomY = bottom
-                    onBottomChanged(bottom <= geometry.size.height + 24)
-                }
-                .onChange(of: geometry.size.height) { height in
-                    if bottomY.isFinite { onBottomChanged(bottomY <= height + 24) }
-                }
-                .onAppear { proxy.scrollTo(bottomID, anchor: .bottom) }
-                .onChange(of: scrollRevision) { _ in proxy.scrollTo(bottomID, anchor: .bottom) }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange)) { _ in
+            displayCalendar = Calendar.current
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSLocale.currentLocaleDidChangeNotification)) { _ in
+            displayCalendar = Calendar.current
         }
     }
 }
@@ -309,24 +320,24 @@ struct ThreadDetailsPanel: View {
 }
 
 struct MessageGroup: Identifiable {
+    let threadID: String
     let date: Date
     let messages: [SMSMessage]
     let isOutgoing: Bool
     var isDateSeparator = false
 
-    var id: String { isDateSeparator ? "day:\(date.timeIntervalSince1970)" : "message:\(messages.first?.id ?? 0)" }
+    var id: String { isDateSeparator ? "\(threadID):day:\(date.timeIntervalSince1970)" : "\(threadID):message:\(messages.first?.id ?? 0)" }
 
-    static func build(from messages: [SMSMessage]) -> [MessageGroup] {
+    static func build(from messages: [SMSMessage], threadID: String, calendar: Calendar) -> [MessageGroup] {
         var groups: [MessageGroup] = []
         var currentDay: Date?
         var currentMessages: [SMSMessage] = []
         var currentOutgoing: Bool?
 
-        let calendar = Calendar.current
-
         func flush() {
             guard !currentMessages.isEmpty else { return }
             groups.append(MessageGroup(
+                threadID: threadID,
                 date: Date(timeIntervalSince1970: Double(currentMessages.last!.date) / 1000.0),
                 messages: currentMessages,
                 isOutgoing: currentOutgoing ?? false
@@ -342,7 +353,7 @@ struct MessageGroup: Identifiable {
 
             if currentDay != messageDay {
                 flush()
-                groups.append(MessageGroup(date: messageDay, messages: [], isOutgoing: false, isDateSeparator: true))
+                groups.append(MessageGroup(threadID: threadID, date: messageDay, messages: [], isOutgoing: false, isDateSeparator: true))
             }
 
             let isOutgoing = message.isOutgoing
@@ -352,7 +363,7 @@ struct MessageGroup: Identifiable {
             }
 
             if let last = currentMessages.last,
-               abs(last.date - message.date) > 15 * 60 * 1000 {
+               abs(Double(last.date) / 1000 - Double(message.date) / 1000) > 15 * 60 {
                 flush()
             }
 
@@ -368,15 +379,24 @@ struct MessageGroup: Identifiable {
 
 struct DateSeparator: View {
     let day: Date
+    let now: Date
+    let calendar: Calendar
 
     private var label: String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(day) { return "Today" }
-        if calendar.isDateInYesterday(day) { return "Yesterday" }
-        if calendar.isDate(day, equalTo: Date(), toGranularity: .weekOfYear) {
-            return day.formatted(.dateTime.weekday(.wide))
+        if calendar.isDate(day, inSameDayAs: now) { return "Today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
+           calendar.isDate(day, inSameDayAs: yesterday) { return "Yesterday" }
+        let formatter = DateFormatter()
+        formatter.locale = calendar.locale ?? .current
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        if calendar.isDate(day, equalTo: now, toGranularity: .weekOfYear) {
+            formatter.setLocalizedDateFormatFromTemplate("EEEE")
+        } else {
+            formatter.dateStyle = .medium
+            formatter.timeStyle = .none
         }
-        return day.formatted(date: .abbreviated, time: .omitted)
+        return formatter.string(from: day)
     }
 
     var body: some View {

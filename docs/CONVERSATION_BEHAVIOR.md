@@ -48,9 +48,26 @@ and is isolated by the conversation’s phone-scoped thread key. Reimporting del
 history restores phone read status with a fresh local flag. A storage failure uses
 the existing storage recovery flow and shows an error instead of optimistic success.
 
-## Remaining implementation
+## Stable groups and calendar boundaries
 
-Stable grouping review and calendar/day-boundary refresh remain in item 16.
+Group identities include the thread key and first message ID, or the local day’s
+start instant for date separators. Appending to a group preserves its identity;
+different phones and archived threads cannot share a group identity. Changing the
+first message through an explicit page refresh can legitimately replace that group.
+
+Groups flush at each calendar day boundary before continuing sender/time-gap
+grouping. Both grouping and separator labels use the same calendar and timezone.
+Yesterday is computed by calendar subtraction, not a fixed 24-hour interval.
+The gap comparison converts timestamps before subtraction to avoid Int64 overflow.
+
+An open thread refreshes relative date labels every minute even without incoming
+messages. Timezone and locale notifications refresh its calendar and regroup the
+currently displayed snapshot without resetting the page identity. Date formatting
+uses that same calendar/timezone; Today/Yesterday strings still await the broader
+localization work in item 19. A timezone change can change grouping and layout;
+exact pixel preservation across such a regroup is not promised.
+
+Item 16 implementation is complete; runtime acceptance remains outstanding.
 
 ## Acceptance pending
 
@@ -66,3 +83,9 @@ Local-read acceptance also needs schema 1–4 upgrades, relaunch, repeated sync,
 phone-side read/unread changes, two phones with identical SMS IDs, backfill after
 acknowledgement, deletion/reimport, failure during acknowledgement, and races with
 sync or history clearing. These checks have not been run.
+
+Calendar acceptance includes an open thread across midnight, daylight-saving
+transitions (23/25-hour days), year/week boundaries, timezone and locale changes,
+identical SMS IDs on different phones, and appending within the same visual group.
+Verify labels refresh without resetting the thread scroll view. These runtime
+checks remain pending.
