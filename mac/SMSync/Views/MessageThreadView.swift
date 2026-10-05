@@ -14,6 +14,9 @@ struct MessageThreadView: View {
     @State private var loadError: String?
     @State private var retry = 0
     @State private var pageID = UUID()
+    @State private var followingLatest = true
+    @State private var pendingPage: SMSDatabase.MessagePage?
+    @State private var scrollRevision = 0
     @State private var loadedBefore: SMSDatabase.MessageCursor?
     private var before: SMSDatabase.MessageCursor? { cursors.last }
     private struct LoadKey: Hashable { let cursor: SMSDatabase.MessageCursor?; let revision: Int; let retry: Int }
@@ -31,20 +34,39 @@ struct MessageThreadView: View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
                 HStack {
-                    Button("Older messages") { if let older { cursors.append(older) } }
+                    Button("Older messages") { if let older { pendingPage = nil; cursors.append(older) } }
                         .disabled(older == nil || loading)
-                    Button("Newer messages") { if !cursors.isEmpty { cursors.removeLast() } }
+                    Button("Newer messages") { if !cursors.isEmpty { pendingPage = nil; cursors.removeLast() } }
                         .disabled(cursors.isEmpty || loading)
                     Spacer()
                     Text("\(messages.count) of \(conversation.messageCount) messages").font(.caption).foregroundStyle(.secondary)
-                    Button("Latest") { cursors.removeAll() }.disabled(cursors.isEmpty || loading)
+                    Button("Latest") {
+                        if cursors.isEmpty { showPendingPage() }
+                        else { pendingPage = nil; cursors.removeAll() }
+                    }.disabled(loading || (cursors.isEmpty && followingLatest && pendingPage == nil))
                 }.padding(8)
                 if let error = loadError {
                     HStack { Text(error).font(.caption); Button("Retry") { retry += 1 } }.padding(8)
                 }
+                if pendingPage != nil {
+                    HStack {
+                        Text("This conversation has updates. Your reading position is preserved.")
+                            .font(.caption)
+                        Spacer()
+                        Button("Show Updates") { showPendingPage() }
+                            .disabled(loading || before != loadedBefore)
+                    }.padding(8)
+                }
                 if loading && messages.isEmpty { ProgressView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity) }
-                else { MessageScrollView(groups: MessageGroup.build(from: messages)).id(pageID) }
-                if loading && !messages.isEmpty { ProgressView().controlSize(.small) }
+                else {
+                    MessageScrollView(groups: MessageGroup.build(from: messages), scrollRevision: scrollRevision) { atBottom in
+                        followingLatest = atBottom
+                        if atBottom && before == nil && pendingPage != nil { showPendingPage() }
+                    }.id(pageID)
+                        .overlay(alignment: .topTrailing) {
+                            if loading { ProgressView().controlSize(.small).padding(8) }
+                        }
+                }
             }
 
             if showDetails {
@@ -64,10 +86,27 @@ struct MessageThreadView: View {
             do {
                 let page = try await database.messagePage(thread: conversation.id, before: before)
                 try Task.checkCancellation()
-                if messages.isEmpty || before != loadedBefore { pageID = UUID() }
-                loadedBefore = before
-                messages = page.messages
-                older = page.older
+                let changedPage = before != loadedBefore || messages.isEmpty
+                if changedPage {
+                    pendingPage = nil
+                    followingLatest = true
+                    pageID = UUID()
+                    loadedBefore = before
+                    messages = page.messages
+                    older = page.older
+                } else if page.messages == messages {
+                    pendingPage = nil
+                    older = page.older
+                } else if before == nil && followingLatest {
+                    pendingPage = nil
+                    messages = page.messages
+                    older = page.older
+                    scrollRevision += 1
+                } else {
+                    // Keep one bounded replacement snapshot. Do not evict visible rows or
+                    // change group heights while the reader is away from the live edge.
+                    pendingPage = page
+                }
             } catch is CancellationError { return }
             catch { loadError = error.localizedDescription }
             loading = false
@@ -83,6 +122,16 @@ struct MessageThreadView: View {
             }
         }
         .toolbarBackground(.visible, for: .windowToolbar)
+    }
+
+    private func showPendingPage() {
+        if let page = pendingPage {
+            messages = page.messages
+            older = page.older
+            pendingPage = nil
+        }
+        followingLatest = true
+        scrollRevision += 1
     }
 }
 
@@ -118,37 +167,62 @@ struct ConversationHeader: View {
     }
 }
 
+private struct ThreadBottomPreference: PreferenceKey {
+    static var defaultValue: CGFloat = .infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 struct MessageScrollView: View {
     let groups: [MessageGroup]
+    let scrollRevision: Int
+    let onBottomChanged: (Bool) -> Void
+    @State private var bottomY: CGFloat = .infinity
+    @Namespace private var viewport
+    private let bottomID = "thread-bottom"
 
     var body: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 3) {
-                    ForEach(groups) { group in
-                        if group.isDateSeparator {
-                            DateSeparator(day: group.date)
-                        } else {
-                            MessageGroupView(group: group)
+        GeometryReader { geometry in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 3) {
+                        ForEach(groups) { group in
+                            if group.isDateSeparator {
+                                DateSeparator(day: group.date)
+                            } else {
+                                MessageGroupView(group: group)
+                            }
                         }
+                        Color.clear.frame(height: 1).id(bottomID)
                     }
-                }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity)
-                .background(
-                    LinearGradient(
-                        colors: [Color(nsColor: .textBackgroundColor),
-                                 Color(nsColor: .windowBackgroundColor)],
-                        startPoint: .top,
-                        endPoint: .bottom
+                    .padding(.vertical, 8)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        GeometryReader { content in
+                            Color.clear.preference(key: ThreadBottomPreference.self,
+                                value: content.frame(in: .named(viewport)).maxY)
+                        }
                     )
-                )
-            }
-            .onAppear {
-                if let last = groups.last {
-                    proxy.scrollTo(last.id, anchor: .bottom)
+                    .background(
+                        LinearGradient(
+                            colors: [Color(nsColor: .textBackgroundColor),
+                                     Color(nsColor: .windowBackgroundColor)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
                 }
+                .coordinateSpace(name: viewport)
+                .onPreferenceChange(ThreadBottomPreference.self) { bottom in
+                    guard bottom.isFinite else { return }
+                    bottomY = bottom
+                    onBottomChanged(bottom <= geometry.size.height + 24)
+                }
+                .onChange(of: geometry.size.height) { height in
+                    if bottomY.isFinite { onBottomChanged(bottomY <= height + 24) }
+                }
+                .onAppear { proxy.scrollTo(bottomID, anchor: .bottom) }
+                .onChange(of: scrollRevision) { _ in proxy.scrollTo(bottomID, anchor: .bottom) }
             }
         }
     }

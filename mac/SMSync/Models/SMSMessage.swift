@@ -1,6 +1,6 @@
 import Foundation
 
-struct SMSMessage: Identifiable, Sendable {
+struct SMSMessage: Identifiable, Sendable, Equatable {
     let id: Int64
     let address: String
     let body: String
