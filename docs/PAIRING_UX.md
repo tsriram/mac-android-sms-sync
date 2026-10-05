@@ -60,12 +60,36 @@ queue repeatedly behind a slow worker. Losing service readiness hides the code.
 Reopening requires an explicit Show Pairing Code action and reuses only a still
 active code with its original deadline.
 
-## Remaining item 15 work
+## QR transfer
 
-Add easier transfer of the full identity-bearing code, such as phone QR display
-and Mac scan/import. Mac clipboard paste alone does not provide cross-device
-clipboard transport. Do not advertise automatic clipboard sharing. Mac entry
-time is not the phone code's creation time.
+Android generates a QR image of the exact SMSYNC1 code on its security worker,
+using pinned ZXing core 3.5.4 (license included in APK assets). The bitmap shares
+the code’s state and original deadlines, clears with code invalidation, and is
+not regenerated on countdown ticks. If encoding fails, selectable text remains.
+The white QR background and quiet zone are independent of Android theme colors.
+
+On Mac, Scan QR Code explicitly requests camera access. AVFoundation capture and
+Vision QR decoding run on one serial worker; late frames are discarded and decode
+work is limited to four frames per second. Images stay in memory and are neither
+saved nor uploaded. Only bounded, valid SMSYNC1 payloads are accepted. Frames with
+multiple distinct valid codes are ignored. Scanning fills the existing draft and
+stops the camera; the user still chooses Pair to verify the selected phone through
+the existing TLS pinning and credential flow. A QR code does not select an endpoint
+or trigger navigation, pairing, or clipboard reads.
+
+Stop Camera, Cancel, submission, sheet dismissal, app deactivation, and sleep stop
+capture. Generation checks reject late authorization and decoding callbacks.
+Scanning also stops after 30 seconds without a result. Missing/denied/busy cameras
+show recovery guidance, with manual entry and paste always available. If the camera
+permission dialog deactivates SMSync, choose Scan QR Code again after granting
+permission. No automatic camera restart occurs on return to the app.
+
+Camera use requires an app bundle containing NSCameraUsageDescription and the
+camera entitlement; these are included in the existing bundle inputs. A bare
+SwiftPM executable offers manual entry with guidance instead of requesting camera
+access without a usage description. Signed distribution remains item 21. Mac
+clipboard paste does not imply cross-device clipboard sharing. Mac scan time does
+not restart the phone code’s expiry.
 
 ## Acceptance pending
 
@@ -83,3 +107,11 @@ racing with pairing, repeat display, Activity rotation/backgrounding, process
 restart, paused/lost service, and delayed preference/worker completion. Verify
 existing pairings survive regeneration and restart. None of these runtime checks
 were executed for this change.
+
+QR acceptance also needs a bundled Mac app and physical phone: first permission
+request, denied/restricted/missing/busy camera, permission-dialog deactivation,
+30-second timeout, cancel/background/sleep while awaiting permission or decoding,
+reopen, different lighting and display sizes, multiple QR codes, malformed/foreign
+QR payloads, expired codes, and wrong-phone selection. Verify the camera indicator
+turns off on every exit and Android clears both QR and text when inactive. These
+runtime checks have not been executed.

@@ -446,6 +446,10 @@ class MainActivity : AppCompatActivity() {
         val active = state.code != null && seconds > 0
         val visible = ready && (state.code != null || state.codeNotice != null)
         cardPin.visibility = if (visible) android.view.View.VISIBLE else android.view.View.GONE
+        findViewById<android.widget.ImageView>(R.id.pairing_qr).apply {
+            setImageBitmap(if (ready && active) state.qr else null)
+            visibility = if (ready && active && state.qr != null) android.view.View.VISIBLE else android.view.View.GONE
+        }
         tvPin.text = if (ready && active) state.code else ""
         tvPin.visibility = if (ready && active) android.view.View.VISIBLE else android.view.View.GONE
         findViewById<TextView>(R.id.tv_pin_expiry).apply {

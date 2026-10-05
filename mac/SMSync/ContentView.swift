@@ -35,6 +35,7 @@ struct PairingView: View {
 struct PairingForm: View {
     @ObservedObject var viewModel: SyncViewModel
     @FocusState private var codeFocused: Bool
+    @StateObject private var scanner = PairingScanner()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -43,7 +44,7 @@ struct PairingForm: View {
                 Text(viewModel.pairingTarget).font(.headline)
                 Text(viewModel.pairingEndpoint).font(.caption).foregroundStyle(.secondary)
             }
-            Text("On this phone, open SMSync and tap Show Pairing Code. Enter the complete code below to verify its identity. Nearby device names alone do not verify a phone.")
+            Text("On this phone, open SMSync and tap Show Pairing Code. Scan its QR code or enter the complete code below to verify its identity. Nearby device names alone do not verify a phone.")
                 .foregroundStyle(.secondary)
             SecureField("SMSYNC1:…", text: Binding(get: { viewModel.pairingDraft }, set: viewModel.updatePairingDraft))
                 .textFieldStyle(.roundedBorder)
@@ -51,7 +52,25 @@ struct PairingForm: View {
                 .focused($codeFocused)
                 .disabled(viewModel.isPairingInProgress)
                 .onSubmit { viewModel.submitPairingDraft() }
+            if scanner.scanning {
+                PairingCameraPreview(session: scanner.session)
+                    .frame(height: 160)
+                    .accessibilityLabel("Camera preview. Hold the phone’s pairing QR code in front of the camera.")
+                Button("Stop Camera") { scanner.stop() }
+            } else {
+                Button("Scan QR Code") {
+                    codeFocused = false
+                    scanner.start { code in
+                        guard viewModel.showPairingSheet, !viewModel.isPairingInProgress else { return }
+                        viewModel.updatePairingDraft(code)
+                    }
+                }.disabled(viewModel.isPairingInProgress)
+            }
+            if let message = scanner.message {
+                Text(message).font(.caption).foregroundStyle(.secondary)
+            }
             Button("Paste Pairing Code") {
+                scanner.stop()
                 viewModel.pastePairingCode()
                 codeFocused = true
             }.disabled(viewModel.isPairingInProgress)
@@ -74,15 +93,20 @@ struct PairingForm: View {
                 }
             }
             HStack {
-                Button("Cancel") { viewModel.cancelPairing() }
+                Button("Cancel") { scanner.stop(); viewModel.cancelPairing() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Pair") { viewModel.submitPairingDraft() }
+                Button("Pair") { scanner.stop(); viewModel.submitPairingDraft() }
                     .disabled(!viewModel.pairingDraftIsValid || viewModel.isPairingInProgress)
                     .keyboardShortcut(.defaultAction)
             }
         }
         .onAppear { codeFocused = true }
+        .onDisappear { scanner.stop() }
+        .onChange(of: viewModel.showPairingSheet) { if !$0 { scanner.stop() } }
+        .onChange(of: viewModel.isPairingInProgress) { if $0 { scanner.stop() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in scanner.stop() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in scanner.stop() }
     }
 }
 

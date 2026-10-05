@@ -55,6 +55,7 @@
     <string name="pairing_new_code">Generate New Code</string>
     <string name="pairing_replace_title">Replace this pairing code?</string>
     <string name="pairing_replace_message">The current code will stop working. Enter the new complete code on your Mac. Existing paired Macs keep their access.</string>
-    <string name="pairing_code_hint">Enter this complete code on your Mac to verify this phone. The code can be used once.</string>
+    <string name="pairing_code_hint">On your Mac, choose Scan QR Code and hold this screen in front of the camera. You can also enter the complete code. Keep this code private.</string>
     <string name="pairing_expired_hint">Generate a new code to continue. Existing paired Macs keep their access.</string>
+    <string name="pairing_qr_description">Pairing QR code. On your Mac, choose Scan QR Code and hold this screen in front of the camera. The selectable code below is an alternative.</string>
 </resources>

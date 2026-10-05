@@ -22,6 +22,8 @@
 	<true/>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan the pairing QR code displayed on your Android phone. Camera images are processed on this Mac and are not saved.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>SMSync discovers and connects to your Android phone over the local network to sync SMS messages.</string>
 	<key>NSBonjourServices</key>

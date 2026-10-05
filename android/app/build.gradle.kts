@@ -39,6 +39,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("com.google.zxing:core:3.5.4")
     implementation("com.googlecode.libphonenumber:libphonenumber:9.0.40")
     androidTestImplementation("androidx.test:runner:1.5.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")

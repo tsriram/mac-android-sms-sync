@@ -18,7 +18,7 @@ import java.util.concurrent.Executors
 class ActivityWorkModel(application: Application) : AndroidViewModel(application) {
     data class Counts(val sms: Int?, val contacts: Int?)
     data class SecurityState(val busy: Boolean = false, val revoking: Boolean = false,
-        val code: String? = null, val message: String? = null,
+        val qr: android.graphics.Bitmap? = null, val code: String? = null, val message: String? = null,
         val expiresAtMillis: Long? = null, val expiresAtNanos: Long? = null, val codeNotice: String? = null) {
         fun remainingMillis(): Long = minOf(
             (expiresAtMillis ?: 0) - System.currentTimeMillis(),
@@ -72,7 +72,7 @@ class ActivityWorkModel(application: Application) : AndroidViewModel(application
         signal?.cancel()
         pairingRevision++
         val state = securityValues.value ?: SecurityState()
-        securityValues.value = state.copy(code = null, expiresAtMillis = null, expiresAtNanos = null, codeNotice = null)
+        securityValues.value = state.copy(qr = null, code = null, expiresAtMillis = null, expiresAtNanos = null, codeNotice = null)
     }
 
     fun showPairingCode(regenerate: Boolean = false) {
@@ -85,7 +85,19 @@ class ActivityWorkModel(application: Application) : AndroidViewModel(application
                 val fingerprint = TlsIdentity.fingerprint()
                 if (regenerate || manager.getActivePin() == null) manager.generatePin()
                 val active = manager.getActivePinInfo() ?: error("Code became inactive")
-                SecurityState(code = "SMSYNC1:$fingerprint:${active.pin}", expiresAtMillis = active.expiresAtMillis, expiresAtNanos = active.expiresAtNanos)
+                val code = "SMSYNC1:$fingerprint:${active.pin}"
+                // QR failure leaves the selectable code available. Rendering runs on this worker.
+                val qr = runCatching {
+                    val matrix = com.google.zxing.qrcode.QRCodeWriter().encode(
+                        code, com.google.zxing.BarcodeFormat.QR_CODE, 640, 640)
+                    val pixels = IntArray(matrix.width * matrix.height) { index ->
+                        if (matrix[index % matrix.width, index / matrix.width])
+                            android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                    }
+                    android.graphics.Bitmap.createBitmap(pixels, matrix.width, matrix.height,
+                        android.graphics.Bitmap.Config.ARGB_8888)
+                }.getOrNull()
+                SecurityState(qr = qr, code = code, expiresAtMillis = active.expiresAtMillis, expiresAtNanos = active.expiresAtNanos)
             }
             main.post {
                 if (!cleared) securityValues.value = if (ticket != pairingRevision) SecurityState()
@@ -98,7 +110,7 @@ class ActivityWorkModel(application: Application) : AndroidViewModel(application
         pairingRevision++
         val state = securityValues.value ?: return
         if (state.code != null || state.codeNotice != null) {
-            securityValues.value = state.copy(code = null, expiresAtMillis = null, expiresAtNanos = null, codeNotice = null)
+            securityValues.value = state.copy(qr = null, code = null, expiresAtMillis = null, expiresAtNanos = null, codeNotice = null)
         }
     }
 
@@ -124,7 +136,7 @@ class ActivityWorkModel(application: Application) : AndroidViewModel(application
                         current.remainingMillis() <= 0 -> "This code has expired. Generate a new code to continue."
                         else -> "This code is no longer active. It may have been used, replaced, or disabled. Check your Mac, or generate a new code."
                     }
-                    securityValues.value = current.copy(code = null, expiresAtMillis = null, expiresAtNanos = null, codeNotice = notice)
+                    securityValues.value = current.copy(qr = null, code = null, expiresAtMillis = null, expiresAtNanos = null, codeNotice = notice)
                 }
             }
         }

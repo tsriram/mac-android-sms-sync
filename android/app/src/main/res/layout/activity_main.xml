@@ -208,10 +208,18 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="PAIRING CODE — ENTER ON MAC"
+                    android:text="PAIRING CODE — SCAN ON MAC"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp"
                     android:letterSpacing="0.10" />
+
+                <ImageView
+                    android:id="@+id/pairing_qr"
+                    android:layout_width="match_parent"
+                    android:layout_height="240dp"
+                    android:layout_marginTop="12dp"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="@string/pairing_qr_description" />
 
                 <TextView
                     android:id="@+id/tv_pin"
