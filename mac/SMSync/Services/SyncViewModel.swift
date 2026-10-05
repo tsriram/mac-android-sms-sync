@@ -47,6 +47,39 @@ class SyncViewModel: ObservableObject {
     private var verifiedHistoryRevision: String?
     private var lastFullPass: TimeInterval?
     @Published var pairingError: String?
+    @Published private(set) var pairingDraft = ""
+    @Published private(set) var pairingSuccess: String?
+    var pairingTarget: String { currentDevice?.name ?? "Selected phone" }
+    var pairingEndpoint: String {
+        guard let device = currentDevice else { return "" }
+        return "\(device.hostName) · Port \(device.port)"
+    }
+    var pairingDraftIsValid: Bool { (try? PairingCode(pairingDraft)) != nil }
+
+    func updatePairingDraft(_ value: String) {
+        guard showPairingSheet, !isPairingInProgress else { return }
+        pairingDraft = String(decoding: value.utf8.prefix(512), as: UTF8.self)
+        pairingError = nil
+    }
+
+    func pastePairingCode() {
+        guard showPairingSheet, !isPairingInProgress else { return }
+        // Read only after the explicit Paste action. Never log or persist clipboard contents.
+        guard let value = NSPasteboard.general.string(forType: .string),
+              value.utf8.count <= 512, (try? PairingCode(value)) != nil else {
+            pairingError = "The clipboard does not contain a complete SMSync pairing code. Nothing was pasted."
+            return
+        }
+        updatePairingDraft(value)
+    }
+
+    func submitPairingDraft() {
+        guard pairingDraftIsValid else { return }
+        completePairing(code: pairingDraft)
+    }
+
+    func dismissPairingSuccess() { pairingSuccess = nil }
+
     @Published var errorMessage: String?
 
     enum ConnectionState {
@@ -330,6 +363,7 @@ class SyncViewModel: ObservableObject {
         disconnectSyncWork()
         isPairingInProgress = false
         connectionState = .pairing
+        pairingSuccess = nil
         pairingError = nil
         showPairingSheet = true
     }
@@ -343,6 +377,7 @@ class SyncViewModel: ObservableObject {
         do { code = try PairingCode(rawCode) }
         catch { pairingError = error.localizedDescription; return }
         isPairingInProgress = true
+        pairingDraft = ""
         pairingError = nil
         let revision = connectionRevision
         let client = SMSSyncClient()
@@ -369,6 +404,7 @@ class SyncViewModel: ObservableObject {
                     self.syncClient.configureSecurity(fingerprint: code.fingerprint, deviceToken: token)
                     self.isPairingInProgress = false
                     self.showPairingSheet = false
+                    self.pairingSuccess = "Paired with \(device.name). Messages will appear as sync progresses."
                     self.restoreSyncSummary()
                     self.connectAndSync()
                 }
@@ -589,6 +625,7 @@ class SyncViewModel: ObservableObject {
     }
 
     private func disconnectSyncWork() {
+        pairingDraft = ""
         verifiedHistoryRevision = nil
         lastFullPass = nil
         connectionRevision = UUID()
@@ -649,6 +686,7 @@ class SyncViewModel: ObservableObject {
 
     private func beginMaintenance(_ request: LocalDataRequest) {
         guard request.isValid else { return }
+        pairingSuccess = nil
         disconnect()
         pendingMaintenance = request
         maintenanceNotice = nil
@@ -768,6 +806,7 @@ class SyncViewModel: ObservableObject {
     }
 
     private func requirePairing() {
+        pairingSuccess = nil
         disconnectSyncWork()
         syncClient.configureSecurity(fingerprint: nil, deviceToken: nil)
         do { try pairingManager.unpair() }

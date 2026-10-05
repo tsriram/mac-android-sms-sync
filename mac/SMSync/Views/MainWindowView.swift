@@ -28,6 +28,7 @@ struct MainWindowView: View {
         .safeAreaInset(edge: .top) {
             VStack(spacing: 0) {
                 StorageStatusView(viewModel: viewModel).padding(.horizontal)
+                PairingSuccessView(viewModel: viewModel).padding(.horizontal)
                 ConnectionBanner(viewModel: viewModel)
             }
         }

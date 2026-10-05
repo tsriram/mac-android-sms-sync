@@ -17,6 +17,7 @@ struct OnboardingView: View {
                     Label("SMSync", systemImage: "message.fill").font(.title2.bold())
                     Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     StorageStatusView(viewModel: viewModel)
+                    PairingSuccessView(viewModel: viewModel)
                     if viewModel.pairedDeviceID != nil {
                         importStatus
                     } else if viewModel.setupSearchStarted {

@@ -9,7 +9,9 @@ struct ContentView: View {
             else { MainWindowView(viewModel: viewModel) }
         }
             .background(MainWindowRegistration())
-            .sheet(isPresented: $viewModel.showPairingSheet) {
+            .sheet(isPresented: Binding(get: { viewModel.showPairingSheet }, set: { presented in
+                if !presented && viewModel.showPairingSheet { viewModel.cancelPairing() }
+            })) {
                 PairingView(viewModel: viewModel)
             }
             .alert("Error", isPresented: Binding(get: { viewModel.errorMessage != nil }, set: { if !$0 { viewModel.errorMessage = nil } })) {
@@ -25,44 +27,76 @@ struct PairingView: View {
     var body: some View {
         PairingForm(viewModel: viewModel)
             .padding(24)
-            .frame(width: 360)
+            .frame(width: 420)
             .interactiveDismissDisabled(viewModel.isPairingInProgress)
     }
 }
 
 struct PairingForm: View {
     @ObservedObject var viewModel: SyncViewModel
-    @State private var code = ""
+    @FocusState private var codeFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Pair securely with your phone").font(.headline)
-            Text("On your phone, tap Show Pairing Code. Enter the complete code here to verify its identity.")
-                .font(.caption).foregroundStyle(.secondary)
-            SecureField("SMSYNC1:…", text: $code)
-                .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Pairing code from your phone")
-                .disabled(viewModel.isPairingInProgress)
-                .onSubmit { pair() }
-            if let error = viewModel.pairingError {
-                Text(error).font(.caption).foregroundStyle(.red)
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Pair with your phone").font(.title2.bold())
+            VStack(alignment: .leading, spacing: 3) {
+                Text(viewModel.pairingTarget).font(.headline)
+                Text(viewModel.pairingEndpoint).font(.caption).foregroundStyle(.secondary)
             }
-            Text("Use only the code displayed by SMSync on your phone. It expires in two minutes.")
+            Text("On this phone, open SMSync and tap Show Pairing Code. Enter the complete code below to verify its identity. Nearby device names alone do not verify a phone.")
+                .foregroundStyle(.secondary)
+            SecureField("SMSYNC1:…", text: Binding(get: { viewModel.pairingDraft }, set: viewModel.updatePairingDraft))
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Complete pairing code from your phone")
+                .focused($codeFocused)
+                .disabled(viewModel.isPairingInProgress)
+                .onSubmit { viewModel.submitPairingDraft() }
+            Button("Paste Pairing Code") {
+                viewModel.pastePairingCode()
+                codeFocused = true
+            }.disabled(viewModel.isPairingInProgress)
+            if !viewModel.pairingDraft.isEmpty {
+                Text(viewModel.pairingDraftIsValid
+                     ? "Complete code entered. Choose Pair to verify the phone."
+                     : "Enter the whole SMSYNC1 code, including the phone identity and the six-digit ending. A PIN alone is not enough.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            if let error = viewModel.pairingError {
+                Text(error).font(.callout).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Text("Codes expire on the phone after two minutes and can be used once. If rejected, check that you chose the right phone. If the code has expired, show a new code and try again.")
                 .font(.caption).foregroundStyle(.secondary)
+            if viewModel.isPairingInProgress {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("Verifying phone and saving pairing…").font(.callout)
+                }
+            }
             HStack {
-                Button("Cancel") { code = ""; viewModel.cancelPairing() }
+                Button("Cancel") { viewModel.cancelPairing() }
+                    .keyboardShortcut(.cancelAction)
                 Spacer()
-                if viewModel.isPairingInProgress { ProgressView().controlSize(.small) }
-                Button("Pair") { pair() }
-                    .disabled((try? PairingCode(code)) == nil || viewModel.isPairingInProgress)
+                Button("Pair") { viewModel.submitPairingDraft() }
+                    .disabled(!viewModel.pairingDraftIsValid || viewModel.isPairingInProgress)
                     .keyboardShortcut(.defaultAction)
             }
         }
+        .onAppear { codeFocused = true }
     }
+}
 
-    private func pair() {
-        guard (try? PairingCode(code)) != nil else { return }
-        viewModel.completePairing(code: code)
-        code = ""
+struct PairingSuccessView: View {
+    @ObservedObject var viewModel: SyncViewModel
+    var body: some View {
+        if let message = viewModel.pairingSuccess, viewModel.pairedDeviceID != nil {
+            HStack(alignment: .top) {
+                Label(message, systemImage: "checkmark.shield")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button { viewModel.dismissPairingSuccess() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.plain).accessibilityLabel("Dismiss pairing confirmation")
+            }.padding(10).background(Color.green.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+        }
     }
 }

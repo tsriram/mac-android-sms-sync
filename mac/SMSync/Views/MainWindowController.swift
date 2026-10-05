@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 /// Own a reusable window so closing it does not strand setup or saved history.
 @MainActor
@@ -6,6 +7,7 @@ final class MainWindowController {
     static let shared = MainWindowController()
     var closePopover: (() -> Void)?
     private var window: NSWindow?
+    private var closeObservation: AnyCancellable?
     private var appReady = false
     private var initialPresentationDone = false
 
@@ -18,6 +20,10 @@ final class MainWindowController {
             return
         }
         window = candidate
+        closeObservation = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: candidate)
+            .sink { _ in
+                if SyncViewModel.shared.showPairingSheet { SyncViewModel.shared.cancelPairing() }
+            }
         candidate.isReleasedWhenClosed = false
         candidate.contentMinSize = NSSize(width: 800, height: 540)
         presentInitiallyIfReady()
@@ -48,7 +54,7 @@ final class MainWindowController {
             created.contentMinSize = NSSize(width: 800, height: 540)
             created.contentViewController = NSHostingController(rootView: ContentView().environmentObject(SyncViewModel.shared))
             created.center()
-            window = created
+            register(created)
         }
         window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil)

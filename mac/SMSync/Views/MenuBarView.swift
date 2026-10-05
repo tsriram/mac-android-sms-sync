@@ -16,6 +16,7 @@ struct MenuBarView: View {
             StorageStatusView(viewModel: viewModel)
 
             statusCard
+            PairingSuccessView(viewModel: viewModel)
 
             if database.storageError == nil && !viewModel.connectionStateMessage.isEmpty {
                 Text(viewModel.connectionStateMessage).font(.caption).foregroundStyle(.secondary)
@@ -39,7 +40,10 @@ struct MenuBarView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(viewModel.discoveredPhones) { device in
-                                Button { viewModel.selectPhone(device) } label: {
+                                Button {
+                                    viewModel.selectPhone(device)
+                                    if viewModel.showPairingSheet { openMainWindow() }
+                                } label: {
                                     VStack(alignment: .leading) {
                                         Text(device.name)
                                         Text("\(device.hostName) · Port \(device.port)").font(.caption2).foregroundStyle(.secondary)
@@ -55,7 +59,7 @@ struct MenuBarView: View {
             statsCard
 
             if viewModel.showPairingSheet {
-                MenuBarPairingView(viewModel: viewModel)
+                Button("Enter Pairing Code…") { openMainWindow() }
             }
 
             VStack(spacing: 2) {
@@ -71,6 +75,7 @@ struct MenuBarView: View {
                                 .font(.system(size: 12))
                             Button("Connect") {
                                 viewModel.connectManually(to: manualIP)
+                                if viewModel.showPairingSheet { openMainWindow() }
                                 if viewModel.manualAddressError == nil { manualIP = "" }
                             }
                             .disabled(manualIP.isEmpty)
@@ -267,8 +272,4 @@ struct MenuBarView: View {
         MainWindowController.shared.show()
     }
 
-    struct MenuBarPairingView: View {
-        @ObservedObject var viewModel: SyncViewModel
-        var body: some View { PairingForm(viewModel: viewModel).padding(10) }
-    }
 }
