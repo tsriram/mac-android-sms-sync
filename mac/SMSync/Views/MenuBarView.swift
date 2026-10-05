@@ -7,6 +7,7 @@ struct MenuBarView: View {
     @State private var manualIP = ""
     @State private var confirmClearCache = false
     @State private var confirmUnpair = false
+    @State private var showLocalData = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -98,10 +99,13 @@ struct MenuBarView: View {
                 actionRow(title: "Open Full Window", symbol: "macwindow") {
                     openMainWindow()
                 }
-                actionRow(title: "Unpair Phone…", symbol: "link.badge.minus", disabled: viewModel.deviceName == nil || viewModel.isRevokingAccess || viewModel.isClearingHistory) {
+                actionRow(title: "Manage Local Data…", symbol: "externaldrive") {
+                    showLocalData = true
+                }
+                actionRow(title: "Unpair Phone…", symbol: "link.badge.minus", disabled: viewModel.pairedDeviceID == nil || viewModel.maintenanceBlocked || viewModel.isRevokingAccess || viewModel.isClearingHistory) {
                     confirmUnpair = true
                 }
-                actionRow(title: viewModel.isClearingHistory ? "Clearing history…" : "Clear Local Data…", symbol: "trash", disabled: !database.isReady || viewModel.isClearingHistory || viewModel.isRevokingAccess) {
+                actionRow(title: viewModel.isClearingHistory ? "Clearing history…" : "Clear Local Data…", symbol: "trash", disabled: !viewModel.canManageLocalData) {
                     confirmClearCache = true
                 }
                 actionRow(title: "Quit SMSync", symbol: "power") {
@@ -112,11 +116,13 @@ struct MenuBarView: View {
         }
         .padding(14)
         .frame(width: 300)
+        .sheet(isPresented: $showLocalData) { LocalDataView(viewModel: viewModel) }
         .confirmationDialog("Revoke this Mac’s access to your phone?", isPresented: $confirmUnpair) {
-            Button("Unpair and Keep Local Data", role: .destructive) { viewModel.unpair() }
+            Button("Unpair and Keep Local Data") { viewModel.unpair() }
+            Button("Unpair and Delete This Phone’s Data", role: .destructive) { viewModel.unpair(deleteLocalData: true) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Your phone must be online. Messages and contact names stay on this Mac. Use Clear Local Data to remove saved data for all phones.")
+            Text("Your phone must be online to revoke access. Choose whether to keep its local messages and contact names. Other phones and legacy archives are kept. Recovery copies may contain older data; Clear Local Data removes those too.")
         }
         .alert("Clear Local Data?", isPresented: $confirmClearCache) {
             Button("Clear Data", role: .destructive) {
@@ -124,7 +130,7 @@ struct MenuBarView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("All saved messages, sync progress, and contact names for every phone will be removed from this Mac. Sync will pause. Pairing is kept, and Sync Now will download data again. Your phone is untouched.")
+            Text("All saved messages, sync progress, contact names, legacy archives, and SMSync migration recovery copies will be removed from this Mac. Sync will pause. Pairing is kept, and Sync Now will download data again. Your phone is untouched.")
         }
     }
 

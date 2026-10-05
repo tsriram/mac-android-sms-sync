@@ -19,6 +19,7 @@ class SMSDatabase: ObservableObject {
     @Published private(set) var isReady = false
     @Published private(set) var storageError: String?
     @Published private(set) var conversations: [Conversation] = []
+    @Published private(set) var savedDeviceIDs = Set<String>()
 
     struct StorageFailure: LocalizedError {
         let message: String
@@ -48,10 +49,17 @@ class SMSDatabase: ObservableObject {
             }
             container?.viewContext.reset()
             guard let reader = readContext else { throw StorageFailure(message: "Local history is unavailable.") }
-            conversations = try await reader.perform {
+            let snapshot = try await reader.perform {
                 reader.reset()
-                return try Self.fetchConversations(in: reader)
+                let conversations = try Self.fetchConversations(in: reader)
+                let request = NSFetchRequest<NSDictionary>(entityName: "SyncStateEntity")
+                request.resultType = .dictionaryResultType
+                request.propertiesToFetch = ["deviceID"]
+                let devices = Set(try reader.fetch(request).compactMap { $0["deviceID"] as? String })
+                return (conversations, devices)
             }
+            conversations = snapshot.0
+            savedDeviceIDs = snapshot.1
             contentRevision += 1
             threadRevisions = Dictionary(uniqueKeysWithValues: conversations.map { ($0.id, contentRevision) })
             storageError = nil
@@ -376,6 +384,7 @@ class SMSDatabase: ObservableObject {
                 }
             }
         }
+        savedDeviceIDs.insert(deviceID)
         container?.viewContext.refreshAllObjects()
         refreshConversations(threads: affected)
         if !isReady { throw StorageFailure(message: storageError ?? "Local history is unavailable.") }
@@ -506,7 +515,7 @@ class SMSDatabase: ObservableObject {
         }
     }
 
-    func clearCache() async throws {
+    func clearCache(deviceID: String? = nil) async throws {
         let context = try writer()
         readGeneration = UUID()
         refreshTask?.cancel(); refreshTask = nil
@@ -518,6 +527,7 @@ class SMSDatabase: ObservableObject {
                     // are immediate SQL operations and cannot form this two-entity transaction.
                     for name in ["SMSMessageEntity", "SyncStateEntity"] {
                         let request = NSFetchRequest<NSManagedObject>(entityName: name)
+                        if let deviceID { request.predicate = NSPredicate(format: "deviceID == %@", deviceID) }
                         request.includesPropertyValues = false
                         for row in try context.fetch(request) { context.delete(row) }
                     }
@@ -525,10 +535,19 @@ class SMSDatabase: ObservableObject {
                     context.reset()
                 } catch { context.rollback(); throw error }
             }
+            if let deviceID { savedDeviceIDs.remove(deviceID) }
+            else { savedDeviceIDs = [] }
             container?.viewContext.reset()
-            conversations = []
-            threadRevisions = [:]
+            // Re-read remaining summaries off the UI executor, including pending changes
+            // to other phones whose coalesced refresh was invalidated above.
+            if let reader = readContext, deviceID != nil {
+                conversations = try await reader.perform {
+                    reader.reset()
+                    return try Self.fetchConversations(in: reader)
+                }
+            } else { conversations = [] }
             contentRevision += 1
+            threadRevisions = Dictionary(uniqueKeysWithValues: conversations.map { ($0.id, contentRevision) })
         } catch {
             reportFailure(error, operation: "clear")
             throw StorageFailure(message: storageError!)

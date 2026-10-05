@@ -38,7 +38,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         viewModel = SyncViewModel.shared
-        viewModel?.startDiscovery()
+        // The coordinator starts only after storage and pending deletion recovery are ready.
         popover.contentViewController = NSHostingController(rootView: MenuBarView(viewModel: viewModel!))
         popover.behavior = .transient
     }

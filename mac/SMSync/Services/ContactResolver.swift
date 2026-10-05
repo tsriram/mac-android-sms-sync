@@ -27,6 +27,8 @@ class ContactResolver: ObservableObject {
 
     func waitUntilLoaded() async { await loadTask?.value }
 
+    var deviceIDs: Set<String> { Set(caches.keys) }
+
     func contactCount(deviceID: String?) -> Int {
         guard let deviceID else { return 0 }
         return caches[deviceID]?.numberCount ?? 0
@@ -86,7 +88,8 @@ class ContactResolver: ObservableObject {
     }
 
     /// Finish every admitted write before deleting, so queued saves cannot restore data.
-    func clearCache() async throws {
+    func clearCache(deviceID: String? = nil) async throws {
+        await waitUntilLoaded()
         isClearing = true
         defer { isClearing = false }
         revision += 1
@@ -94,12 +97,19 @@ class ContactResolver: ObservableObject {
         await loadTask?.value
         await saveTask?.value
         do {
-            try await disk.clear()
-            caches = [:]
-            refreshedAt = [:]
+            if let deviceID {
+                // Read/modify/write on disk preserves other phones even after a failed load.
+                let remaining = try await disk.remove(deviceID: deviceID, preserving: caches)
+                caches = remaining
+                refreshedAt.removeValue(forKey: deviceID)
+            } else {
+                try await disk.clear()
+                caches = [:]
+                refreshedAt = [:]
+            }
             storageWarning = nil
         } catch {
-            storageWarning = "Contact data could not be removed. Choose Clear Local Data to retry."
+            storageWarning = "Contact data could not be removed. Retry the local-data operation."
             throw ContactStorageError.cannotClear
         }
     }
@@ -124,7 +134,7 @@ class ContactResolver: ObservableObject {
 
 private enum ContactStorageError: LocalizedError {
     case cannotClear
-    var errorDescription: String? { "Contact data could not be removed. Local data clearing is incomplete; choose Clear Local Data to retry." }
+    var errorDescription: String? { "Contact data could not be removed. Local data clearing is incomplete; retry the operation." }
 }
 
 private struct ContactSnapshot: Codable {
@@ -183,6 +193,20 @@ private actor ContactCacheDisk {
             guard FileManager.default.fileExists(atPath: url.path) else { return ([:], false) }
             return (try JSONDecoder().decode([String: ContactSnapshot].self, from: Data(contentsOf: url)), false)
         } catch { return ([:], true) }
+    }
+
+    func remove(deviceID: String, preserving current: [String: ContactSnapshot]) throws -> [String: ContactSnapshot] {
+        let dir = try directory()
+        try removeIfPresent(dir.appendingPathComponent("contact-cache.json"))
+        let url = dir.appendingPathComponent("contacts-by-device.json")
+        var remaining: [String: ContactSnapshot] = [:]
+        if FileManager.default.fileExists(atPath: url.path) {
+            remaining = try JSONDecoder().decode([String: ContactSnapshot].self, from: Data(contentsOf: url))
+        }
+        remaining.merge(current) { _, fresh in fresh }
+        remaining.removeValue(forKey: deviceID)
+        try JSONEncoder().encode(remaining).write(to: url, options: .atomic)
+        return remaining
     }
 
     func clear() throws {

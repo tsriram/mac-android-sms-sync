@@ -5,6 +5,7 @@ struct StorageStatusView: View {
     @ObservedObject private var database = SMSDatabase.shared
 
     var body: some View {
+        MaintenanceStatusView(viewModel: viewModel)
         if database.isOpening {
             HStack {
                 ProgressView().controlSize(.small)
@@ -19,7 +20,7 @@ struct StorageStatusView: View {
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Button("Retry") { viewModel.retryStorage() }
-                        .disabled(viewModel.isClearingHistory)
+                        .disabled(viewModel.isClearingHistory || viewModel.isRevokingAccess)
                     if let url = SMSDatabase.storeURL {
                         Button("Show Data Folder") {
                             NSWorkspace.shared.open(url.deletingLastPathComponent())

@@ -6,7 +6,7 @@ Schema 4 retains schema 3 requirements: it requires a phone identity on every me
 
 One background context serializes sync writes. Each page's upserts, range deletions, and checkpoint save commit together. The error merge policy rejects constraint conflicts; it cannot silently discard a message while advancing progress. Failures roll back and pause sync. Invalid encoded checkpoint progress is cleared on the next read, preserving messages and restarting a full reconciliation.
 
-Clear Local Cache first cancels sync and invalidates its commit guard. It deletes messages and checkpoints with one context save, rather than two independent SQL batch deletes. The displayed cache and counters clear only after success. A failure rolls back and keeps the last displayed history available, with a storage-error notice. Large histories can make migration and transactional clearing expensive; these whole-store operations still need large-history profiling and adequate disk/memory headroom.
+Clear Local Data and per-phone deletion first cancel sync and invalidate its commit guard. A durable operation journal blocks sync until all requested steps finish; see `CONTACTS_AND_DELETION.md`. It deletes messages and checkpoints with one context save, rather than two independent SQL batch deletes. The displayed message cache and counters update after the database step succeeds. A failure rolls back and keeps the last displayed history available, with a storage-error notice. Large histories can make migration and transactional clearing expensive; these whole-store operations still need large-history profiling and adequate disk/memory headroom.
 
 ## Migration
 
@@ -19,7 +19,7 @@ The app retains exact schema 1, 2, and 3 model definitions. Startup compares met
 
 Schema 3 stores bypass legacy normalization: a staged migration adds `(deviceID, id)` and `(threadHash, date, id)` fetch indexes, checks message counts, and replaces the live store only after the resulting store opens.
 
-Unknown versions, migration failures, and unreadable stores leave the app in a recovery state. There is no automatic history reset or in-memory fallback that could pretend data was saved. Temporary stores from a completed attempt are cleaned up. A process kill can leave a `migration-*` directory; it is not treated as the authoritative store and may contain sensitive message copies. General diagnostics and abandoned-artifact cleanup remain release work.
+Unknown versions, migration failures, and unreadable stores leave the app in a recovery state. There is no automatic history reset or in-memory fallback that could pretend data was saved. Temporary stores from a completed attempt are cleaned up. A process kill can leave a `migration-*` directory; it is not treated as the authoritative store and may contain sensitive message copies. Clear Local Data removes abandoned migration directories after the live database has opened. Per-phone deletion retains them because they may contain other phones or unscoped archives; its confirmation explains this scope. General diagnostics remain release work.
 
 ## Recovery experience
 

@@ -36,23 +36,52 @@ include extra aliases. Older Android versions omit aliases and retain exact
 matching. Older Mac versions ignore the added field. Country changes replace
 aliases on the next successful refresh; offline saved names can remain stale.
 
-Clear Local Data pauses synchronization and invalidates network work, waits for
-startup contact loading and pending saves, removes both contact files, then
-clears messages and checkpoints through the existing database transaction. It
-keeps pairing credentials. No new contact writes can be admitted during removal.
-Success is reported only after both stores finish. Removal errors are visible
-and the same command can be retried.
+## Deletion and retention
 
-Contact deletion and database clearing are separate operations: a failure or
-process exit between them can leave messages with their contact names removed.
-This is not secure erasure of storage media or backups. Existing persistence
-migration backups are governed by the persistence recovery policy, not this
-live-cache command.
+**Manage Local Data** lists the currently paired phone and saved phones with
+message/contact counts, latest-message dates, and identity prefixes. Previous
+phone names were not retained by older versions, so those rows use their verified
+identity to distinguish them. Delete removes that phone's contact snapshot,
+messages, and sync checkpoint. Other phones and unscoped legacy archives remain.
+Pairing stays intact. The phone does not need to be online for local deletion.
 
-Unpairing still requires remote revocation acknowledgement before removing
-Keychain credentials. The confirmation explicitly says that messages and
-contact names are kept. Clear Local Data removes live cached data for all phones.
-Per-phone deletion and an unpair-and-delete choice remain follow-up work.
+**Unpair Phone** offers Keep Local Data or Delete This Phone's Data. Both first
+require a pinned, authenticated remote revocation acknowledgement (an already
+revoked credential is also success). Delete then removes that phone's local data.
+Keychain removal is last. A failure retains the unfinished operation and pauses
+sync; Retry Operation continues it. If the phone's address changed, Retry at
+Address accepts its new address while retaining the original certificate pin.
+
+**Clear Local Data** removes all live contact caches, messages, checkpoints, and
+legacy archives, plus abandoned `migration-<UUID>` directories in SMSync's data
+folder after the database has opened. It keeps pairing credentials. Per-phone
+operations preserve these mixed-phone recovery copies and say so in their
+confirmations. External backups and storage-media secure erasure are outside
+these commands. Damaged/unsupported live stores still require storage recovery
+before database deletion can proceed.
+
+Every operation disconnects and invalidates sync work before writing its intent
+to `pending-local-data.json`. The journal contains identity/routing metadata and
+phase, never credentials or message contents. Startup reads it before enabling
+connections. Revocation, contact removal, message/checkpoint deletion, and
+Keychain removal can repeat safely after interruption. The requested operation
+continues on relaunch once local storage is ready; network/disk failures expose
+a retry action. A malformed or unreadable journal blocks syncing rather than
+silently ignoring the user's deletion request. Closing the sheet does not cancel
+an admitted operation.
+
+Contact removal waits for startup loading and admitted saves, blocks new contact
+mutations, and atomically rewrites the remaining phone snapshots. Message and
+checkpoint deletion use one database transaction filtered by identity; remaining
+conversation summaries are reloaded off the UI executor. All-data deletion
+removes both current and legacy contact files. Success is reported only when all
+requested steps and journal cleanup finish. These stores are not one atomic
+transaction: an interrupted operation can leave messages without names until
+its retry completes. No sync may repopulate them while the intent is pending.
+
+Completed maintenance persists a paused-sync preference across launches. Sync
+Now or an explicit manual connection resumes sync and can download cleared data
+again. This preference is separate from the durable pending-operation journal.
 
 ## Remaining acceptance checks
 
@@ -61,5 +90,9 @@ phones with overlapping addresses, archived conversations, empty address books,
 renamed/deleted contacts, permission denial/recovery, duplicate names, malformed
 and international numbers, relaunch, manual refresh, clear during an admitted
 save/startup load, and disk-removal failures. Confirm no obsolete network reply
-or queued save restores deleted contact data. Inspect the rendered confirmations
-and verify the partial-failure retry path across both stores.
+or queued save restores deleted contact data. Inspect the rendered country picker, saved-phone list, and retention confirmations.
+Interrupt every journal phase (including after remote acknowledgement, database
+save, and Keychain removal), relaunch, and verify recovery, retained other-phone
+data, certificate pinning at a replacement address, completed-operation pause,
+and failures removing mixed-phone migration copies. Check unreadable/corrupt
+journal behavior, contact-format upgrades, and rollback/retry across both stores.

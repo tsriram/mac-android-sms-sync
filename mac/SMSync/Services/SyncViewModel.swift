@@ -57,9 +57,17 @@ class SyncViewModel: ObservableObject {
     private var pairingTask: Task<Void, Never>?
     private var pairingClient: SMSSyncClient?
     private var cleanupTasks: [UUID: Task<Void, Never>] = [:]
-    private var clearTask: Task<Void, Never>?
+    private let maintenanceDisk = LocalDataMaintenance()
+    private var maintenanceTask: Task<Void, Never>?
+    private var maintenanceChecked = false
+    @Published private(set) var pendingMaintenance: LocalDataRequest?
+    @Published private(set) var maintenanceError: String?
+    @Published private(set) var maintenanceNotice: String?
+    var maintenanceBlocked: Bool { !maintenanceChecked || pendingMaintenance != nil }
+    var canManageLocalData: Bool {
+        !maintenanceBlocked && !isClearingHistory && !isRevokingAccess && database.isReady
+    }
     private var storageRetryTask: Task<Void, Never>?
-    private var revocationTask: Task<Void, Never>?
     private var syncTask: Task<Void, Never>?
     private var socketRevision: UUID?
     private var writeSession = SMSDatabase.SyncSession()
@@ -78,7 +86,7 @@ class SyncViewModel: ObservableObject {
     var canPause: Bool { wantsConnection && !isClearingHistory && !isRevokingAccess }
 
     var canSync: Bool {
-        database.isReady && !sleeping && networkAvailable && !isClearingHistory && !isRevokingAccess && !isSyncInProgress && !showPairingSheet
+        !maintenanceBlocked && database.isReady && !sleeping && networkAvailable && !isClearingHistory && !isRevokingAccess && !isSyncInProgress && !showPairingSheet
     }
 
     var isWorking: Bool {
@@ -91,6 +99,8 @@ class SyncViewModel: ObservableObject {
 
     func syncNow() {
         guard canSync else { return }
+        maintenanceNotice = nil
+        UserDefaults.standard.set(false, forKey: "syncPausedAfterMaintenance")
         ContactResolver.shared.requestRefresh(deviceID: pairingManager.fingerprint)
         verifiedHistoryRevision = nil
         reconnectAttempt = 0
@@ -117,6 +127,7 @@ class SyncViewModel: ObservableObject {
     }
 
     init() {
+        wantsConnection = !UserDefaults.standard.bool(forKey: "syncPausedAfterMaintenance")
         do { try pairingManager.checkPairingStatus() }
         catch { errorMessage = error.localizedDescription }
         deviceName = pairingManager.pairedDeviceName
@@ -139,14 +150,14 @@ class SyncViewModel: ObservableObject {
         database.$isReady.filter { $0 }.prefix(1).sink { [weak self] _ in
             // Defer until @Published has stored the new value.
             guard let self else { return }
-            let revision = self.connectionRevision
             Task { @MainActor [weak self] in
                 guard let self, self.database.isReady else { return }
                 self.restoreSyncSummary()
-                guard self.wantsConnection, self.database.isReady, self.connectionRevision == revision else { return }
-                self.startDiscovery()
+                self.resumeStartupAfterMaintenanceCheck()
             }
         }.store(in: &cancellables)
+
+        loadMaintenanceIntent()
 
         discovery.$devices.sink { [weak self] devices in
             guard let self else { return }
@@ -196,6 +207,7 @@ class SyncViewModel: ObservableObject {
     }
 
     private func resumeAfterNetworkChange() {
+        guard !maintenanceBlocked else { return }
         guard wantsConnection, !sleeping, !isClearingHistory, !isRevokingAccess else { return }
         disconnectSyncWork()
         discovery.stopDiscovery()
@@ -207,6 +219,7 @@ class SyncViewModel: ObservableObject {
     }
 
     func startDiscovery() {
+        guard !maintenanceBlocked else { return }
         wantsConnection = true
         guard !sleeping, networkAvailable, !isRevokingAccess, !isClearingHistory, database.isReady else { return }
         // Keep the current status if we already have a device and an active
@@ -234,6 +247,7 @@ class SyncViewModel: ObservableObject {
     }
 
     private func connectToDevice(_ device: BonjourDiscovery.DiscoveredDevice) {
+        guard !maintenanceBlocked else { return }
         guard !sleeping, networkAvailable, !isRevokingAccess, !isClearingHistory, database.isReady else { return }
         disconnectSyncWork()
         currentDevice = device
@@ -258,11 +272,14 @@ class SyncViewModel: ObservableObject {
     }
 
     func connectManually(to address: String) {
+        guard !maintenanceBlocked else { return }
         guard networkAvailable else { manualAddressError = "Connect this Mac to your phone’s local network first."; return }
         guard !isRevokingAccess, !isClearingHistory, !sleeping, database.isReady else { return }
         do {
             let endpoint = try PhoneEndpoint(address)
             manualAddressError = nil
+            maintenanceNotice = nil
+            UserDefaults.standard.set(false, forKey: "syncPausedAfterMaintenance")
             wantsConnection = true
             reconnectAttempt = 0
             connectToDevice(.init(name: pairingManager.pairedDeviceName ?? "Android Phone", hostName: endpoint.host, port: endpoint.port))
@@ -279,6 +296,7 @@ class SyncViewModel: ObservableObject {
     var needsPhoneSelection: Bool { !pairingManager.isPaired && !showPairingSheet }
 
     func startPairing() {
+        guard !maintenanceBlocked else { return }
         guard currentDevice != nil else { return }
         disconnectSyncWork()
         isPairingInProgress = false
@@ -358,6 +376,7 @@ class SyncViewModel: ObservableObject {
     }
 
     func connectAndSync() {
+        guard !maintenanceBlocked else { return }
         guard wantsConnection, !sleeping, networkAvailable, retryWorkItem == nil, !isRevokingAccess, !isClearingHistory, database.isReady, pairingManager.isPaired, syncTask == nil,
               let device = currentDevice, let identity = pairingManager.fingerprint else { return }
         let revision = connectionRevision
@@ -571,22 +590,131 @@ class SyncViewModel: ObservableObject {
         connectionState = .disconnected
     }
 
-    func clearLocalHistory() {
-        guard !isClearingHistory, !isRevokingAccess, database.isReady else { return }
-        disconnect()
-        isClearingHistory = true
-        connectionState = .clearing
-        let revision = connectionRevision
-        clearTask = Task {
-            defer { isClearingHistory = false; clearTask = nil }
+    func clearLocalHistory(deviceID: String? = nil) {
+        guard canManageLocalData else { return }
+        beginMaintenance(LocalDataRequest(deviceID: deviceID, unpair: false, deleteLocal: true,
+                                          host: nil, port: nil, phase: .clear))
+    }
+
+    private func loadMaintenanceIntent() {
+        guard maintenanceTask == nil else { return }
+        maintenanceTask = Task {
             do {
-                try await ContactResolver.shared.clearCache()
-                try await database.clearCache()
-                messagesSynced = 0
-                lastSyncDate = nil
-                if connectionRevision == revision { connectionState = .disconnected }
+                pendingMaintenance = try await maintenanceDisk.load()
+                maintenanceChecked = true
+                maintenanceError = nil
             } catch {
-                if connectionRevision == revision { connectionState = .error(error.localizedDescription) }
+                disconnect()
+                maintenanceError = "Could not read the unfinished local-data operation. Check access to the data folder, then retry. Sync is paused."
+            }
+            maintenanceTask = nil
+            resumeStartupAfterMaintenanceCheck()
+        }
+    }
+
+    private func resumeStartupAfterMaintenanceCheck() {
+        guard maintenanceChecked, database.isReady else { return }
+        if pendingMaintenance != nil { retryMaintenance() }
+        else if wantsConnection { startDiscovery() }
+    }
+
+    private func beginMaintenance(_ request: LocalDataRequest) {
+        guard request.isValid else { return }
+        disconnect()
+        pendingMaintenance = request
+        maintenanceNotice = nil
+        retryMaintenance()
+    }
+
+    func retryMaintenance(at address: String) {
+        guard maintenanceTask == nil, let current = pendingMaintenance, current.phase == .revoke else { return }
+        do {
+            let endpoint = try PhoneEndpoint(address)
+            pendingMaintenance = LocalDataRequest(deviceID: current.deviceID, unpair: true,
+                deleteLocal: current.deleteLocal, host: endpoint.host, port: endpoint.port, phase: .revoke)
+            retryMaintenance()
+        } catch { maintenanceError = error.localizedDescription }
+    }
+
+    func retryMaintenance() {
+        guard maintenanceTask == nil else { return }
+        guard maintenanceChecked else { loadMaintenanceIntent(); return }
+        guard let initial = pendingMaintenance else { return }
+        disconnect()
+        isRevokingAccess = initial.unpair
+        isClearingHistory = !initial.unpair
+        maintenanceError = nil
+        maintenanceTask = Task {
+            defer {
+                isRevokingAccess = false
+                isClearingHistory = false
+                maintenanceTask = nil
+            }
+            var request = initial
+            do {
+                // Record intent before any destructive effect. Each step is idempotent.
+                try await maintenanceDisk.save(request)
+                UserDefaults.standard.set(true, forKey: "syncPausedAfterMaintenance")
+                if request.phase == .revoke {
+                    connectionState = .revoking
+                    guard let credential = pairingManager.credential,
+                          credential.fingerprint == request.deviceID,
+                          let host = request.host, let port = request.port else {
+                        throw SMSDatabase.StorageFailure(message: "The saved pairing is unavailable. Restore access to its Keychain entry to finish revocation.")
+                    }
+                    let client = SMSSyncClient()
+                    client.configure(host: host, port: port)
+                    client.configureSecurity(fingerprint: credential.fingerprint, deviceToken: credential.deviceToken)
+                    defer { client.cancel() }
+                    try await client.revokePairing() // Already-revoked (401) is success too.
+                    request.phase = request.deleteLocal ? .clear : .forget
+                    try await maintenanceDisk.save(request)
+                    pendingMaintenance = request
+                }
+                if request.phase == .clear {
+                    connectionState = .clearing
+                    if !database.isReady { await database.retryOpen() }
+                    guard database.isReady else {
+                        throw SMSDatabase.StorageFailure(message: "Local history must open before deletion can finish. Check the storage notice and retry.")
+                    }
+                    try await ContactResolver.shared.clearCache(deviceID: request.deviceID)
+                    try await database.clearCache(deviceID: request.deviceID)
+                    if request.deviceID == nil { try await maintenanceDisk.clearMigrationCopies() }
+                    restoreSyncSummary()
+                    if request.unpair {
+                        request.phase = .forget
+                        try await maintenanceDisk.save(request)
+                        pendingMaintenance = request
+                    }
+                }
+                if request.phase == .forget {
+                    if let credential = pairingManager.credential {
+                        guard credential.fingerprint == request.deviceID else {
+                            throw SMSDatabase.StorageFailure(message: "The saved pairing changed. The new phone's credential has been kept.")
+                        }
+                        try pairingManager.unpair()
+                    }
+                    syncClient.configureSecurity(fingerprint: nil, deviceToken: nil)
+                    deviceName = nil
+                    messagesSynced = 0
+                    lastSyncDate = nil
+                }
+                try await maintenanceDisk.finish()
+                pendingMaintenance = nil
+                maintenanceError = nil
+                maintenanceNotice = request.unpair
+                    ? (request.deleteLocal ? "Phone unpaired. Its local messages and contact names were removed." : "Phone unpaired. Local messages and contact names were kept.")
+                    : "Local data removed. Sync is paused until you choose Sync Now."
+                connectionState = .disconnected
+            } catch {
+                let detail: String
+                switch request.phase {
+                case .revoke: detail = "Unpairing is unfinished. Keep the phone online and check Keychain and data-folder access, then retry. Local data and pairing credentials are kept until the phone confirms revocation."
+                case .clear: detail = "Local deletion is unfinished. Some data may already be removed. Check disk space and folder access, then retry."
+                case .forget: detail = "Phone access was revoked, but local cleanup is unfinished. Check Keychain and data-folder access, then retry."
+                }
+                maintenanceError = detail
+                connectionState = .error(detail)
             }
         }
     }
@@ -594,16 +722,17 @@ class SyncViewModel: ObservableObject {
     func retryStorage() {
         guard !isClearingHistory, !isRevokingAccess, !database.isOpening else { return }
         disconnect()
-        wantsConnection = true
+        wantsConnection = !maintenanceBlocked
         let revision = connectionRevision
         storageRetryTask = Task {
             defer { if connectionRevision == revision { storageRetryTask = nil } }
             // Store migration/opening belongs to the database and finishes safely even if we disconnect.
             await database.retryOpen()
-            guard !Task.isCancelled, connectionRevision == revision, wantsConnection else { return }
+            guard !Task.isCancelled, connectionRevision == revision else { return }
             if database.isReady {
                 restoreSyncSummary()
-                if wantsConnection, database.isReady { startDiscovery() }
+                if maintenanceBlocked { retryMaintenance() }
+                else if wantsConnection { startDiscovery() }
             }
         }
     }
@@ -618,38 +747,13 @@ class SyncViewModel: ObservableObject {
         pairingError = "This Mac is no longer authorized. Show a new pairing code on your phone."
     }
 
-    func unpair() {
-        guard !isRevokingAccess, !isClearingHistory else { return }
+    func unpair(deleteLocalData: Bool = false) {
+        guard !maintenanceBlocked, !isRevokingAccess, !isClearingHistory else { return }
         guard let credential = pairingManager.credential,
               let host = currentDevice?.hostName ?? pairingManager.lastKnownHost else { return }
-        let client = SMSSyncClient()
-        client.configure(host: host, port: currentDevice?.port ?? pairingManager.lastKnownPort)
-        client.configureSecurity(fingerprint: credential.fingerprint, deviceToken: credential.deviceToken)
-        disconnect()
-        isRevokingAccess = true
-        connectionState = .revoking
-        let revision = connectionRevision
-        revocationTask = Task {
-            defer { client.cancel(); revocationTask = nil; isRevokingAccess = false }
-            do {
-                try await client.revokePairing()
-                try await MainActor.run {
-                    guard self.pairingManager.credential == credential else { throw CancellationError() }
-                    try self.pairingManager.unpair()
-                    self.syncClient.configureSecurity(fingerprint: nil, deviceToken: nil)
-                    self.deviceName = nil
-                    self.messagesSynced = 0
-                    self.lastSyncDate = nil
-                    if self.connectionRevision == revision { self.connectionState = .disconnected }
-                }
-            } catch {
-                await MainActor.run {
-                    guard self.connectionRevision == revision else { return }
-                    self.connectionState = .error("Could not finish unpairing. Keep your phone online and retry, or remove all Macs on the phone.")
-                    self.errorMessage = self.connectionStateMessage
-                }
-            }
-        }
+        beginMaintenance(LocalDataRequest(deviceID: credential.fingerprint, unpair: true,
+            deleteLocal: deleteLocalData, host: host, port: currentDevice?.port ?? pairingManager.lastKnownPort,
+            phase: .revoke))
     }
 
     var statusTitle: String {

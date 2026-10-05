@@ -32,4 +32,4 @@ The implementation compiles; these races have not been exercised at runtime:
 - Disconnect during storage retry and revocation. Migration/revocation should finish safely without reconnecting or overwriting later status.
 - Open and close the menu after disconnect/clear, then explicitly select Sync Now to resume.
 
-Contact cache scoping and complete contact deletion remain TODO item 13. Truthful connection states, network deadlines/backoff, and sleep/wake recovery remain items 8, 9, and 12. This change does not establish those acceptance criteria.
+Item 13 now scopes contact caches and journals per-phone/all-data deletion plus unpair keep/delete choices. Pending operations block sync across relaunch; see `CONTACTS_AND_DELETION.md`. Truthful connection states, network deadlines/backoff, and sleep/wake recovery remain items 8, 9, and 12. This change does not establish those acceptance criteria.
