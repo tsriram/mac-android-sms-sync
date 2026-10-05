@@ -90,7 +90,7 @@ class SMSDatabase: ObservableObject {
     private nonisolated static func openStore() throws -> NSPersistentContainer {
         guard let url = storeURL else { throw StorageFailure(message: "The local data folder is unavailable.") }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let model = makeModel(version: 4)
+        let model = makeModel(version: 5)
         try migrateStore(at: url, to: model)
         return try loadStore(at: url, model: model)
     }
@@ -119,7 +119,7 @@ class SMSDatabase: ObservableObject {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         let metadata = try NSPersistentStoreCoordinator.metadataForPersistentStore(ofType: NSSQLiteStoreType, at: url)
         if destination.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata) { return }
-        guard let source = [makeModel(version: 1), makeModel(version: 2), makeModel(version: 3)].first(where: {
+        guard let source = [makeModel(version: 1), makeModel(version: 2), makeModel(version: 3), makeModel(version: 4)].first(where: {
             $0.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata)
         }) else { throw StorageFailure(message: "This history uses an unsupported format. Use a compatible SMSync version. Your history has not been reset.") }
 
@@ -129,8 +129,10 @@ class SMSDatabase: ObservableObject {
         defer { try? FileManager.default.removeItem(at: work) }
         let stageURL = work.appendingPathComponent("stage.sqlite")
         let finalURL = work.appendingPathComponent("ready.sqlite")
-        let alreadyConstrained = makeModel(version: 3).isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata)
-        let stageModel = makeModel(version: alreadyConstrained ? 3 : 2)
+        let alreadyConstrained = [makeModel(version: 3), makeModel(version: 4)].contains {
+            $0.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata)
+        }
+        let stageModel = alreadyConstrained ? source : makeModel(version: 2)
         if stageModel.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata) {
             try NSPersistentStoreCoordinator(managedObjectModel: stageModel).replacePersistentStore(
                 at: stageURL, destinationOptions: nil, withPersistentStoreFrom: url,
@@ -247,6 +249,11 @@ class SMSDatabase: ObservableObject {
                     NSFetchIndexElementDescription(property: messageEntity.propertiesByName[$0]!, collationType: .binary)
                 })
             ]
+        }
+        if version >= 5 {
+            let localRead = NSAttributeDescription(name: "localRead", type: .booleanAttributeType, optional: false)
+            localRead.defaultValue = false
+            messageEntity.properties.append(localRead)
         }
         let model = NSManagedObjectModel()
         model.entities = [messageEntity, syncStateEntity]
@@ -428,7 +435,7 @@ class SMSDatabase: ObservableObject {
             request.predicate = threadPredicate(id)
             let count = try context.count(for: request)
             guard count > 0 else { continue }
-            request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [threadPredicate(id), NSPredicate(format: "read == NO")])
+            request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [threadPredicate(id), NSPredicate(format: "type == 1 AND read == NO AND localRead == NO")])
             let unread = try context.count(for: request)
             request.predicate = threadPredicate(id)
             request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false), NSSortDescriptor(key: "id", ascending: false)]
@@ -471,6 +478,35 @@ class SMSDatabase: ObservableObject {
                     return
                 }
             }
+        }
+    }
+
+    /// Local acknowledgement only; never writes Android's read status or sync progress.
+    func markConversationRead(thread: String) async throws {
+        let context = try writer()
+        let generation = readGeneration
+        do {
+            try Task.checkCancellation()
+            try await context.perform {
+                try Task.checkCancellation()
+                // One SQL update on the same serial writer as sync and deletion. New rows
+                // imported after this operation retain the default unread acknowledgement.
+                let request = NSBatchUpdateRequest(entityName: "SMSMessageEntity")
+                request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                    Self.threadPredicate(thread), NSPredicate(format: "type == 1 AND localRead == NO")
+                ])
+                request.propertiesToUpdate = ["localRead": true]
+                request.resultType = .statusOnlyResultType
+                try context.execute(request)
+                context.reset()
+            }
+            guard generation == readGeneration else { return }
+            refreshConversations(threads: [thread])
+        } catch is CancellationError { throw CancellationError() }
+        catch {
+            guard generation == readGeneration else { throw CancellationError() }
+            reportFailure(error, operation: "save read status in")
+            throw StorageFailure(message: storageError!)
         }
     }
 

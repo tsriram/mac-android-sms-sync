@@ -27,11 +27,30 @@ Repeated refreshes replace the pending page rather than accumulating messages.
 Unchanged results do not trigger scrolling, and progress overlays do not resize
 the reading viewport.
 
+## Local read state
+
+Mark Read on Mac acknowledges all saved incoming messages in the selected
+conversation. Opening or scrolling a page alone does not acknowledge unseen
+history. A sidebar unread indicator means an incoming message is unread on the
+phone and has not been acknowledged on this Mac. Outgoing/draft messages do not
+contribute to the indicator. No read-status write is sent to Android.
+
+Schema 5 adds a false-by-default localRead flag to each message. Existing histories
+retain their phone read status when migrated; staged migration recognizes schemas
+1–4 and keeps the existing count check before replacing the live store. Sync updates
+leave this flag untouched. Marking read is one SQL update on the serial database
+writer; rows imported later start with no local acknowledgement, including older
+history first imported after the action. This is not a timestamp watermark.
+
+Local acknowledgement survives relaunch and phone-side unread changes. It is
+removed with the message on reconciliation deletion or local-history clearing,
+and is isolated by the conversation’s phone-scoped thread key. Reimporting deleted
+history restores phone read status with a fresh local flag. A storage failure uses
+the existing storage recovery flow and shows an error instead of optimistic success.
+
 ## Remaining implementation
 
-Local Mac read state, stable grouping review, and calendar/day-boundary refresh
-remain in item 16. Android read status is still the current source for unread
-indicators; this change does not mark messages as read on either device.
+Stable grouping review and calendar/day-boundary refresh remain in item 16.
 
 ## Acceptance pending
 
@@ -42,3 +61,8 @@ Latest, Older/Newer navigation, canceled/failed page reads, conversation switchi
 window resizing, details-panel expansion, and large text. Confirm following stays
 at the bottom and that deferred refreshes preserve readable rows. No tests were
 added or run for this implementation slice.
+
+Local-read acceptance also needs schema 1–4 upgrades, relaunch, repeated sync,
+phone-side read/unread changes, two phones with identical SMS IDs, backfill after
+acknowledgement, deletion/reimport, failure during acknowledgement, and races with
+sync or history clearing. These checks have not been run.

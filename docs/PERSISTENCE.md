@@ -32,3 +32,14 @@ The database's public state and view-context access are isolated to the main act
 ## Validation status
 
 The Mac app compiles. No tests were added or run for this change. Release validation remains required for schema 1/2/3 fixtures (including conflicting rows), migration interruption, constraint violations, disk-full/permission/read failures, clear rollback, retry behavior, and large histories. Build success does not establish runtime migration correctness.
+
+## Schema 5: Mac read acknowledgement
+
+Schema 5 adds a nonoptional `localRead` Boolean with a false default. The staged
+migration recognizes schemas 1–4; already constrained schemas 3/4 keep their model
+through the staging copy. Existing message-count verification still precedes live
+store replacement. Read acknowledgements live on their message rows and therefore
+follow existing phone-scoped and all-history deletion. Sync never overwrites them.
+The explicit Mark Read on Mac action uses one batch update on the serial writer;
+summary readers reset before recounting incoming unread messages. Migration and
+concurrent-operation acceptance remains pending.

@@ -242,3 +242,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Deferred updates include edits and deletions, so the notice does not claim every change is a new message. Unchanged snapshots do not force scrolling. Page navigation clears pending snapshots, existing thread identity isolates conversation switches, and background progress uses an overlay to avoid resizing the reading viewport.
 - Validation: final Mac `swift build` and `git diff --check` passed. An initial build invocation from the repository root found no Package.swift; builds were then run successfully from mac/. No tests were added or run. Arrival/edit/deletion, pagination, rapid scroll/refresh, resize, cancellation, and accessibility acceptance remain pending.
 - Updated TODO and added `docs/CONVERSATION_BEHAVIOR.md`. Item 16 remains partial; local Mac read state and stable-group/day-boundary review remain next logical changes. Android was unchanged.
+
+## 2026-10-05 — Persist Mac-local conversation read acknowledgements
+
+- Commit subject: `feat: persist Mac-local conversation read state`
+- Added explicit Mark Read on Mac for all saved incoming messages in the selected conversation. Merely opening a bounded page does not acknowledge unseen history. Unread indicators now require incoming type, Android unread status, and no Mac acknowledgement; the phone is never modified.
+- Schema 5 adds a false-default localRead flag. Staged migration recognizes schema 4 alongside prior schemas and preserves already constrained schemas through staging before the existing count-verified replacement. Sync leaves local acknowledgements untouched, and existing message/history deletion removes them atomically with their rows.
+- A single SQL batch update runs on the serial sync/deletion writer. Rows imported after the action retain their default flag, including late historical backfill. Summary refreshes remain generation guarded, and failures use existing storage recovery with a visible error. Phone-scoped thread predicates isolate matching SMS IDs across devices.
+- Validation: Mac `swift build` and `git diff --check` passed. No tests were added or run. Schema upgrades, relaunch, read-status changes, sync/deletion races, failure recovery, and multi-phone isolation still require runtime acceptance.
+- Updated TODO, persistence documentation, and conversation guidance. Item 16 remains partial; group identity/day-boundary review is the next logical change.

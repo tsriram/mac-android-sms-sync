@@ -14,6 +14,7 @@ public class SMSMessageEntity: NSManagedObject {
     @NSManaged public var date: Date?
     @NSManaged public var type: Int16
     @NSManaged public var read: Bool
+    @NSManaged public var localRead: Bool
     @NSManaged public var contactName: String?
     @NSManaged public var threadHash: String?
 }
