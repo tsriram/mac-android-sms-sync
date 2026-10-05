@@ -30,7 +30,7 @@ import java.util.concurrent.Executors
 class SmsSyncService : Service() {
     companion object {
         private const val TAG = "SmsSyncService"
-        private const val CHANNEL_ID = "smsync_service_channel"
+        internal const val CHANNEL_ID = "smsync_service_channel"
         private const val NOTIFICATION_ID = 1
         private const val PREFS_NAME = "smsync_prefs"
         const val ACTION_START = "com.smsync.action.START_SERVER"
@@ -43,6 +43,8 @@ class SmsSyncService : Service() {
             Thread(task, "smsync-service").apply { isDaemon = true }
         }
         @Volatile var serverStatus = "Sync paused. Tap Start sync when you are ready."
+            private set
+        @Volatile var isReadyForPairing = false
             private set
         @Volatile var isRunning = false
             private set
@@ -151,6 +153,7 @@ class SmsSyncService : Service() {
         currentAddress = address
         val ticket = ++generation // Invalidates old requests and queued callbacks immediately.
         isClientConnected = false
+        isReadyForPairing = false
         publish(if (address == null) "Waiting for Wi-Fi. Connect your phone and Mac to the same network."
             else "Starting secure sync…")
         worker.execute {
@@ -210,6 +213,7 @@ class SmsSyncService : Service() {
     private fun connectionChanged(ticket: Int) {
         main.post {
             if (isCurrent(ticket)) {
+                isReadyForPairing = session != null
                 isClientConnected = session?.server?.hasClients == true
                 publish(if (isClientConnected) "Connected to Mac" else "Ready for your Mac at ${currentAddress?.let { if (it.contains(':')) "[$it]" else it }}:8484")
             }
@@ -234,6 +238,7 @@ class SmsSyncService : Service() {
         stopping = true
         generation++
         isRunning = false
+        isReadyForPairing = false
         isClientConnected = false
         networkCallback?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
         networkCallback = null

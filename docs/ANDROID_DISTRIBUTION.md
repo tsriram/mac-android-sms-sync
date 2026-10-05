@@ -21,8 +21,8 @@ The main scroll view applies system-window insets. Background operation uses a u
 | Permission | Implementation purpose |
 | --- | --- |
 | `READ_SMS` | Read SMS history and changes from the system provider for paired Macs. The only SMS permission requested. |
-| `READ_CONTACTS` | Resolve contact names for messages; separate runtime permission. Denial behavior and staged onboarding still need the work tracked in TODO. |
-| `POST_NOTIFICATIONS` | Show the foreground sync notification on Android 13+. |
+| `READ_CONTACTS` | Resolve contact names for messages; an explicit optional runtime request with denial/settings recovery. See `ONBOARDING.md` for implementation and pending acceptance. |
+| `POST_NOTIFICATIONS` | Show the foreground sync notification on Android 13+; optional and requested only from its own setup action. Denial does not block sync. |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Local encrypted server connections and network monitoring. |
 | `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | Wi-Fi address lookup and multicast discovery. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGING` | User-started remote messaging with a visible notification and Pause action; declare this use in the release submission. |

@@ -1,6 +1,10 @@
 package com.smsync
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.ActivityNotFoundException
+import android.net.Uri
+import android.provider.Settings
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -17,6 +21,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.app.NotificationManagerCompat
 import com.google.android.material.card.MaterialCardView
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -41,6 +46,8 @@ class MainActivity : AppCompatActivity() {
     private var startPending = false
     private var revoking = false
     private var pairingInProgress = false
+    private var optionalExpanded = false
+    private var permissionRequestCode = 0
     private val uiHandler = Handler(Looper.getMainLooper())
 
     private val statusReceiver = object : BroadcastReceiver() {
@@ -72,6 +79,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        optionalExpanded = savedInstanceState?.getBoolean("optionalExpanded") ?: false
+        permissionRequestCode = savedInstanceState?.getInt("permissionRequestCode") ?: 0
 
         permissionActions = findViewById(R.id.permission_actions)
         btnGrantSms = findViewById(R.id.btn_grant_sms)
@@ -87,7 +96,19 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btn_contact_region).setOnClickListener { chooseContactRegion() }
         updateContactRegion()
-        btnGrantSms.setOnClickListener { requestSmsPermission() }
+        btnGrantSms.setOnClickListener { requestAccess(Manifest.permission.READ_SMS, SMS_PERMISSION_CODE) }
+        findViewById<Button>(R.id.btn_optional_access).setOnClickListener {
+            optionalExpanded = !optionalExpanded
+            refreshPermissionsUi()
+        }
+        findViewById<Button>(R.id.btn_contacts_access).setOnClickListener {
+            requestAccess(Manifest.permission.READ_CONTACTS, CONTACTS_PERMISSION_CODE)
+        }
+        findViewById<Button>(R.id.btn_notifications_access).setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasAccess(Manifest.permission.POST_NOTIFICATIONS)) {
+                requestAccess(Manifest.permission.POST_NOTIFICATIONS, NOTIFICATIONS_PERMISSION_CODE)
+            } else { openPermissionSettings(Manifest.permission.POST_NOTIFICATIONS) }
+        }
         findViewById<Button>(R.id.btn_pair_pin).setOnClickListener { showPairingPin() }
         findViewById<Button>(R.id.btn_sync).setOnClickListener {
             if (SmsSyncService.isRunning) {
@@ -116,7 +137,7 @@ class MainActivity : AppCompatActivity() {
             revoking = state.revoking
             pairingInProgress = state.busy && !state.revoking
             refreshStatusUi()
-            if (state.code != null && SmsSyncService.isRunning && !state.revoking) {
+            if (state.code != null && SmsSyncService.isReadyForPairing && !state.revoking) {
                 tvPin.text = state.code
                 cardPin.visibility = android.view.View.VISIBLE
                 tvPinHint.text = "Enter this complete code on your Mac. It verifies this phone and expires in two minutes."
@@ -127,7 +148,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         registerStatusReceiver()
-        checkSmsPermission()
         refreshStatusUi()
     }
 
@@ -145,7 +165,6 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         refreshStatusUi()
-        checkSmsPermission()
     }
 
     override fun onDestroy() {
@@ -168,26 +187,120 @@ class MainActivity : AppCompatActivity() {
         receiverRegistered = true
     }
 
-    private fun checkSmsPermission() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS)
-            == PackageManager.PERMISSION_GRANTED
-        ) {
-            permissionActions.visibility = android.view.View.GONE
-        } else {
-            permissionActions.visibility = android.view.View.VISIBLE
-            tvConnectionState.text = "SMS permission required"
-            tvServerStatus.text = getString(R.string.status_server_stopped)
-            setStatusDot(Color.rgb(0xC6, 0x28, 0x28))
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("optionalExpanded", optionalExpanded)
+        outState.putInt("permissionRequestCode", permissionRequestCode)
+        super.onSaveInstanceState(outState)
+    }
+
+    private fun hasAccess(permission: String): Boolean =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun needsSettings(permission: String): Boolean =
+        !hasAccess(permission) && getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+            .getBoolean("permission_answered_$permission", false) &&
+            !ActivityCompat.shouldShowRequestPermissionRationale(this, permission)
+
+    private fun notificationsEnabled(): Boolean {
+        val channel = getSystemService(NotificationManager::class.java)
+            .getNotificationChannel(SmsSyncService.CHANNEL_ID)
+        return NotificationManagerCompat.from(this).areNotificationsEnabled() &&
+            channel?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    private fun refreshPermissionsUi() {
+        val smsAllowed = hasAccess(Manifest.permission.READ_SMS)
+        permissionActions.visibility = if (smsAllowed) android.view.View.GONE else android.view.View.VISIBLE
+        btnGrantSms.setText(if (needsSettings(Manifest.permission.READ_SMS)) R.string.open_sms_settings else R.string.grant_sms_permission)
+        btnGrantSms.isEnabled = permissionRequestCode == 0
+        findViewById<TextView>(R.id.tv_sms_permission_status).apply {
+            setText(if (needsSettings(Manifest.permission.READ_SMS)) R.string.sms_denied_settings else R.string.sms_denied_retry)
+            visibility = if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getBoolean("permission_answered_${Manifest.permission.READ_SMS}", false) ||
+                ActivityCompat.shouldShowRequestPermissionRationale(this@MainActivity, Manifest.permission.READ_SMS)) {
+                android.view.View.VISIBLE
+            } else { android.view.View.GONE }
+        }
+        findViewById<Button>(R.id.btn_optional_access).apply {
+            visibility = if (smsAllowed) android.view.View.VISIBLE else android.view.View.GONE
+            setText(if (optionalExpanded) R.string.optional_access_hide else R.string.optional_access_show)
+        }
+        findViewById<android.view.View>(R.id.optional_access).visibility =
+            if (smsAllowed && optionalExpanded) android.view.View.VISIBLE else android.view.View.GONE
+
+        val contactsAllowed = hasAccess(Manifest.permission.READ_CONTACTS)
+        findViewById<TextView>(R.id.tv_contacts_access).text = getString(
+            if (contactsAllowed) R.string.contacts_access_allowed else R.string.contacts_access_help) +
+            if (needsSettings(Manifest.permission.READ_CONTACTS)) "\n" + getString(R.string.optional_denied_settings) else ""
+        findViewById<Button>(R.id.btn_contacts_access).apply {
+            setText(if (contactsAllowed || needsSettings(Manifest.permission.READ_CONTACTS)) R.string.open_contacts_settings else R.string.allow_contacts)
+            isEnabled = permissionRequestCode == 0
+        }
+        val notificationsAllowed = notificationsEnabled()
+        val notificationSettings = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            hasAccess(Manifest.permission.POST_NOTIFICATIONS) || needsSettings(Manifest.permission.POST_NOTIFICATIONS)
+        findViewById<TextView>(R.id.tv_notifications_access).text = getString(
+            if (notificationsAllowed) R.string.notifications_access_allowed else R.string.notifications_access_help) +
+            if (!notificationsAllowed && notificationSettings) "\n" + getString(R.string.optional_denied_settings) else ""
+        findViewById<Button>(R.id.btn_notifications_access).apply {
+            setText(if (notificationSettings) R.string.open_notification_settings else R.string.allow_notifications)
+            isEnabled = permissionRequestCode == 0
+        }
+
+        val (title, detail) = when {
+            !smsAllowed -> R.string.setup_sms_step to R.string.setup_scope
+            startPending -> R.string.setup_starting_step to R.string.setup_starting_help
+            !SmsSyncService.isRunning -> R.string.setup_start_step to R.string.setup_start_help
+            !SmsSyncService.isReadyForPairing -> R.string.setup_network_step to R.string.setup_network_help
+            SmsSyncService.isClientConnected -> R.string.setup_connected_step to R.string.setup_connected_help
+            else -> R.string.setup_pair_step to R.string.setup_pair_help
+        }
+        findViewById<TextView>(R.id.tv_setup_step).setText(title)
+        findViewById<TextView>(R.id.tv_setup_help).setText(detail)
+    }
+
+    private fun requestAccess(permission: String, requestCode: Int) {
+        if (permissionRequestCode != 0) return
+        // The visible disclosure/rationale precedes this explicit user action.
+        if (hasAccess(permission) || needsSettings(permission)) {
+            openPermissionSettings(permission)
+            return
+        }
+        permissionRequestCode = requestCode
+        refreshPermissionsUi()
+        try {
+            ActivityCompat.requestPermissions(this, arrayOf(permission), requestCode)
+        } catch (_: RuntimeException) {
+            permissionRequestCode = 0
+            refreshPermissionsUi()
+            Toast.makeText(this, R.string.permission_request_failed, Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun openPermissionSettings(permission: String) {
+        val intent = if (permission == Manifest.permission.POST_NOTIFICATIONS) {
+            val channel = getSystemService(NotificationManager::class.java)
+                .getNotificationChannel(SmsSyncService.CHANNEL_ID)
+            if (channel?.importance == NotificationManager.IMPORTANCE_NONE) {
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, SmsSyncService.CHANNEL_ID)
+            } else { Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName) }
+        } else { Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")) }
+        try { startActivity(intent) }
+        catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, R.string.settings_unavailable, Toast.LENGTH_LONG).show()
         }
     }
 
     private fun refreshStatusUi() {
+        refreshPermissionsUi()
         val allowed = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
         findViewById<Button>(R.id.btn_sync).apply {
             setText(if (SmsSyncService.isRunning) R.string.pause_sync else R.string.start_sync)
             isEnabled = allowed && !startPending && !revoking && (SmsSyncService.isRunning || !pairingInProgress)
         }
-        findViewById<Button>(R.id.btn_pair_pin).isEnabled = allowed && SmsSyncService.isRunning && !revoking && !pairingInProgress
+        findViewById<Button>(R.id.btn_pair_pin).isEnabled = allowed && SmsSyncService.isReadyForPairing && !revoking && !pairingInProgress
         findViewById<Button>(R.id.btn_revoke_devices).isEnabled = !revoking && !pairingInProgress
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS)
             != PackageManager.PERMISSION_GRANTED
@@ -200,7 +313,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         permissionActions.visibility = android.view.View.GONE
-        if (!SmsSyncService.isRunning) {
+        if (!SmsSyncService.isReadyForPairing) {
             cardPin.visibility = android.view.View.GONE
             tvPin.text = ""
         }
@@ -264,24 +377,10 @@ class MainActivity : AppCompatActivity() {
             startForegroundService(Intent(this, SmsSyncService::class.java).setAction(SmsSyncService.ACTION_START))
             // The service broadcasts its actual state; never infer success from this call.
             uiHandler.postDelayed({ startPending = false; refreshStatusUi() }, 5_000)
-            requestNotificationsPermissionIfNeeded()
         } catch (error: RuntimeException) {
             startPending = false
             refreshStatusUi()
             Toast.makeText(this, "Could not start sync. Keep SMSync open and try again.", Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun requestNotificationsPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                NOTIFICATIONS_PERMISSION_CODE
-            )
         }
     }
 
@@ -314,48 +413,21 @@ class MainActivity : AppCompatActivity() {
 
     private fun showPairingPin() { work.showPairingCode() }
 
-    private fun requestSmsPermission() {
-        ActivityCompat.requestPermissions(
-            this,
-            arrayOf(Manifest.permission.READ_SMS),
-            SMS_PERMISSION_CODE
-        )
-    }
-
-    private fun requestContactsPermission() {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CONTACTS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            ActivityCompat.requestPermissions(
-                this,
-                arrayOf(Manifest.permission.READ_CONTACTS),
-                CONTACTS_PERMISSION_CODE
-            )
-        }
-    }
-
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == SMS_PERMISSION_CODE) {
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                checkSmsPermission()
-                requestContactsPermission()
-                refreshStatusUi()
-            } else {
-                Toast.makeText(this, "SMS permission is required", Toast.LENGTH_LONG).show()
-                checkSmsPermission()
-            }
-        } else if (requestCode == CONTACTS_PERMISSION_CODE) {
-            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
-            Toast.makeText(
-                this,
-                if (granted) "Contacts permission granted" else "Contacts permission not granted (names will be missing)",
-                Toast.LENGTH_LONG
-            ).show()
+        if (requestCode !in setOf(SMS_PERMISSION_CODE, CONTACTS_PERMISSION_CODE, NOTIFICATIONS_PERMISSION_CODE)) return
+        permissionRequestCode = 0
+        // Empty results mean interruption, not a permanent denial.
+        if (permissions.isNotEmpty() && grantResults.isNotEmpty()) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putBoolean("permission_answered_${permissions[0]}", true).apply()
         }
+        refreshStatusUi()
+        refreshCounts()
+        // Granting SMS never starts sync or triggers an optional permission prompt.
     }
 }
