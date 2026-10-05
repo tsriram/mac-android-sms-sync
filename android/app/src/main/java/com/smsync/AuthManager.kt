@@ -5,12 +5,16 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Locale
+import java.util.UUID
 
 class AuthManager(private val prefs: SharedPreferences) {
     companion object {
         private const val PREF_TOKEN_HASHES = "paired_token_hashes_v2"
         private const val PREF_CURRENT_PIN = "current_pin"
         private const val PREF_PIN_EXPIRY = "pin_expiry"
+        private const val PREF_PIN_DEADLINE = "pin_monotonic_deadline"
+        private const val PREF_PIN_PROCESS = "pin_process"
+        private val processID = UUID.randomUUID().toString()
         private const val PREF_PIN_ATTEMPTS = "pin_attempts"
         private const val PIN_EXPIRY_MS = 120_000L
         private const val MAX_PIN_ATTEMPTS = 5
@@ -21,22 +25,35 @@ class AuthManager(private val prefs: SharedPreferences) {
     private val secureRandom = SecureRandom()
 
     fun generatePin(): String = synchronized(lock) {
-        val pin = String.format(Locale.US, "%06d", secureRandom.nextInt(1_000_000))
+        val previous = prefs.getString(PREF_CURRENT_PIN, null)
+        var pin: String
+        do { pin = String.format(Locale.US, "%06d", secureRandom.nextInt(1_000_000)) } while (pin == previous)
         persist(prefs.edit()
             .putInt("auth_version", 2)
             .remove("paired_token_hashes_v1")
             .putString(PREF_CURRENT_PIN, pin)
             .putLong(PREF_PIN_EXPIRY, System.currentTimeMillis() + PIN_EXPIRY_MS)
+            .putLong(PREF_PIN_DEADLINE, System.nanoTime() + PIN_EXPIRY_MS * 1_000_000)
+            .putString(PREF_PIN_PROCESS, processID)
             .putInt(PREF_PIN_ATTEMPTS, 0))
         return@synchronized pin
     }
 
-    fun getActivePin(): String? = synchronized(lock) {
+    data class ActivePin(val pin: String, val expiresAtMillis: Long, val expiresAtNanos: Long)
+
+    // Read code and deadline under the same lock used by pairing and regeneration.
+    fun getActivePinInfo(): ActivePin? = synchronized(lock) {
         if (prefs.getInt("auth_version", 0) != 2) return@synchronized null
-        if (System.currentTimeMillis() >= prefs.getLong(PREF_PIN_EXPIRY, 0) ||
+        if (prefs.getString(PREF_PIN_PROCESS, null) != processID) return@synchronized null
+        val expires = prefs.getLong(PREF_PIN_EXPIRY, 0)
+        val deadline = prefs.getLong(PREF_PIN_DEADLINE, 0)
+        if (System.currentTimeMillis() >= expires || deadline - System.nanoTime() <= 0 ||
             prefs.getInt(PREF_PIN_ATTEMPTS, 0) >= MAX_PIN_ATTEMPTS) return@synchronized null
-        return@synchronized prefs.getString(PREF_CURRENT_PIN, null)
+        val pin = prefs.getString(PREF_CURRENT_PIN, null) ?: return@synchronized null
+        ActivePin(pin, expires, deadline)
     }
+
+    fun getActivePin(): String? = getActivePinInfo()?.pin
 
     // Consuming a PIN and registering its credential must be one atomic operation.
     // Only hashes are stored on the phone; legacy unregistered tokens are rejected.
@@ -56,6 +73,8 @@ class AuthManager(private val prefs: SharedPreferences) {
             .putStringSet(PREF_TOKEN_HASHES, hashes)
             .remove(PREF_CURRENT_PIN)
             .remove(PREF_PIN_EXPIRY)
+            .remove(PREF_PIN_DEADLINE)
+            .remove(PREF_PIN_PROCESS)
             .remove(PREF_PIN_ATTEMPTS))
         return@synchronized token
     }
@@ -87,7 +106,7 @@ class AuthManager(private val prefs: SharedPreferences) {
 
     fun revokeAll() = synchronized(lock) {
         persist(prefs.edit().remove(PREF_TOKEN_HASHES).remove(PREF_CURRENT_PIN)
-            .remove(PREF_PIN_EXPIRY).remove(PREF_PIN_ATTEMPTS))
+            .remove(PREF_PIN_EXPIRY).remove(PREF_PIN_DEADLINE).remove(PREF_PIN_PROCESS).remove(PREF_PIN_ATTEMPTS))
     }
 
     private fun hash(token: String): String = MessageDigest.getInstance("SHA-256")

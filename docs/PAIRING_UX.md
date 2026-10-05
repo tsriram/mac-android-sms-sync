@@ -30,14 +30,42 @@ accepted and the credential is saved to Keychain. It is distinct from sync
 completion, is dismissible, and appears in the menu, onboarding, or reader.
 Unpairing/replacement clears it. No success notice or code is persisted.
 
+## Android code lifetime and regeneration
+
+The displayed code and its original expiry are read together under the same auth
+lock used for pairing and regeneration. Showing an existing code does not restart
+its timer. A foreground-only one-second UI tick displays remaining time, and one
+coalesced check on the security worker revalidates the displayed PIN. Auth locks
+and preference reads stay off the UI thread. Expiry immediately removes the code
+from the screen; server-side expiry remains authoritative. Consumed, replaced,
+revoked, or attempt-exhausted codes are removed on the next completed check, with
+an inactive-code explanation rather than a claim of completed pairing or sync.
+
+Generate New Code confirms replacement of a still-valid code, invalidates the old
+stored code, and starts a new two-minute lifetime. It preserves paired credential
+hashes. A new generated PIN differs from the preceding stored PIN. Expired or
+inactive codes offer regeneration directly; no code is regenerated automatically.
+
+The auth store enforces both its wall-clock expiry and a monotonic deadline,
+bound to a random process identifier. Moving the wall clock backward cannot
+restart the monotonic countdown; moving it forward can expire a code sooner.
+Codes from a previous process or older versions without this metadata are
+inactive. After restarting sync, Show Pairing Code creates a fresh code. Existing
+Mac credentials remain usable. This is a local auth-store change, not a change to
+the SMSYNC1 wire code.
+
+Pausing/leaving the Activity clears visible code state and invalidates late worker
+results. The Activity owns and stops the display tick; security checks never
+queue repeatedly behind a slow worker. Losing service readiness hides the code.
+Reopening requires an explicit Show Pairing Code action and reuses only a still
+active code with its original deadline.
+
 ## Remaining item 15 work
 
-The phone still needs accurate remaining-time/consumed-code feedback and an
-explicit regeneration action. Add easier transfer of the full identity-bearing
-code, such as phone QR display and Mac scan/import. Mac clipboard paste alone
-does not provide cross-device clipboard transport. Do not advertise automatic
-clipboard sharing. Validate code expiry using phone authority; local Mac entry
-time is not the code's creation time.
+Add easier transfer of the full identity-bearing code, such as phone QR display
+and Mac scan/import. Mac clipboard paste alone does not provide cross-device
+clipboard transport. Do not advertise automatic clipboard sharing. Mac entry
+time is not the phone code's creation time.
 
 ## Acceptance pending
 
@@ -48,3 +76,10 @@ valid codes, wrong-phone selection, expired/consumed codes, and success followed
 by a failed import. Verify focus, keyboard navigation, VoiceOver, narrow/large-text
 layout, and that the sheet is visible when opened from the menu. Build success
 alone does not establish these runtime behaviors.
+
+Android acceptance also needs countdown accuracy, wall-clock changes, sleep,
+expiry while visible, successful consumption, attempt exhaustion, regeneration
+racing with pairing, repeat display, Activity rotation/backgrounding, process
+restart, paused/lost service, and delayed preference/worker completion. Verify
+existing pairings survive regeneration and restart. None of these runtime checks
+were executed for this change.

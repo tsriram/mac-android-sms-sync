@@ -49,4 +49,12 @@
     <string name="permission_request_failed">Could not open the permission prompt. Try again or manage SMSync permissions in Android Settings.</string>
     <string name="setup_network_step">2. Waiting for a local connection</string>
     <string name="setup_network_help">Connect this phone and your Mac to the same Wi-Fi. Pairing becomes available when secure sync is ready. Check the connection status below if it is taking longer than expected.</string>
+    <string name="pairing_checking">Checking code…</string>
+    <string name="pairing_expires">Expires in %1$d:%2$02d</string>
+    <string name="pairing_expired">Code expired</string>
+    <string name="pairing_new_code">Generate New Code</string>
+    <string name="pairing_replace_title">Replace this pairing code?</string>
+    <string name="pairing_replace_message">The current code will stop working. Enter the new complete code on your Mac. Existing paired Macs keep their access.</string>
+    <string name="pairing_code_hint">Enter this complete code on your Mac to verify this phone. The code can be used once.</string>
+    <string name="pairing_expired_hint">Generate a new code to continue. Existing paired Macs keep their access.</string>
 </resources>

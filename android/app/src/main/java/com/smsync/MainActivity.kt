@@ -69,6 +69,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val pairingRefreshRunnable = object : Runnable {
+        override fun run() {
+            work.refreshPairingCode()
+            work.security.value?.let { renderPairingCode(it) }
+            uiHandler.postDelayed(this, 1_000)
+        }
+    }
+
     companion object {
         private const val SMS_PERMISSION_CODE = 1001
         private const val CONTACTS_PERMISSION_CODE = 1002
@@ -110,6 +118,17 @@ class MainActivity : AppCompatActivity() {
             } else { openPermissionSettings(Manifest.permission.POST_NOTIFICATIONS) }
         }
         findViewById<Button>(R.id.btn_pair_pin).setOnClickListener { showPairingPin() }
+        findViewById<Button>(R.id.btn_regenerate_code).setOnClickListener {
+            val active = work.security.value?.let { it.code != null && it.remainingMillis() > 0 } == true
+            if (active) {
+                androidx.appcompat.app.AlertDialog.Builder(this)
+                    .setTitle(R.string.pairing_replace_title)
+                    .setMessage(R.string.pairing_replace_message)
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton(R.string.pairing_new_code) { _, _ -> regeneratePairingCode() }
+                    .show()
+            } else { regeneratePairingCode() }
+        }
         findViewById<Button>(R.id.btn_sync).setOnClickListener {
             if (SmsSyncService.isRunning) {
                 stopService(Intent(this, SmsSyncService::class.java))
@@ -137,11 +156,7 @@ class MainActivity : AppCompatActivity() {
             revoking = state.revoking
             pairingInProgress = state.busy && !state.revoking
             refreshStatusUi()
-            if (state.code != null && SmsSyncService.isReadyForPairing && !state.revoking) {
-                tvPin.text = state.code
-                cardPin.visibility = android.view.View.VISIBLE
-                tvPinHint.text = "Enter this complete code on your Mac. It verifies this phone and expires in two minutes."
-            } else { cardPin.visibility = android.view.View.GONE; tvPin.text = "" }
+            renderPairingCode(state)
             state.message?.let {
                 Toast.makeText(this, it, Toast.LENGTH_LONG).show()
                 work.consumeMessage()
@@ -154,11 +169,13 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         uiHandler.post(refreshRunnable)
+        uiHandler.post(pairingRefreshRunnable)
     }
 
     override fun onStop() {
         super.onStop()
         uiHandler.removeCallbacks(refreshRunnable)
+        uiHandler.removeCallbacks(pairingRefreshRunnable)
         work.stopVisibleWork()
     }
 
@@ -305,6 +322,9 @@ class MainActivity : AppCompatActivity() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS)
             != PackageManager.PERMISSION_GRANTED
         ) {
+            work.hidePairingCode()
+            cardPin.visibility = android.view.View.GONE
+            tvPin.text = ""
             permissionActions.visibility = android.view.View.VISIBLE
             tvConnectionState.text = "SMS permission required"
             tvServerStatus.text = getString(R.string.status_server_stopped)
@@ -314,6 +334,7 @@ class MainActivity : AppCompatActivity() {
 
         permissionActions.visibility = android.view.View.GONE
         if (!SmsSyncService.isReadyForPairing) {
+            work.hidePairingCode()
             cardPin.visibility = android.view.View.GONE
             tvPin.text = ""
         }
@@ -411,7 +432,29 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun showPairingPin() { work.showPairingCode() }
+    private fun showPairingPin() {
+        if (SmsSyncService.isReadyForPairing && !revoking) work.showPairingCode()
+    }
+
+    private fun regeneratePairingCode() {
+        if (SmsSyncService.isReadyForPairing && !revoking) work.showPairingCode(regenerate = true)
+    }
+
+    private fun renderPairingCode(state: ActivityWorkModel.SecurityState) {
+        val ready = SmsSyncService.isReadyForPairing && hasAccess(Manifest.permission.READ_SMS) && !state.revoking
+        val seconds = (state.remainingMillis() + 999) / 1_000
+        val active = state.code != null && seconds > 0
+        val visible = ready && (state.code != null || state.codeNotice != null)
+        cardPin.visibility = if (visible) android.view.View.VISIBLE else android.view.View.GONE
+        tvPin.text = if (ready && active) state.code else ""
+        tvPin.visibility = if (ready && active) android.view.View.VISIBLE else android.view.View.GONE
+        findViewById<TextView>(R.id.tv_pin_expiry).apply {
+            text = if (active) getString(R.string.pairing_expires, seconds / 60, seconds % 60)
+                else if (state.codeNotice != null) state.codeNotice else getString(R.string.pairing_expired)
+        }
+        tvPinHint.setText(if (active) R.string.pairing_code_hint else R.string.pairing_expired_hint)
+        findViewById<Button>(R.id.btn_regenerate_code).isEnabled = ready && !state.busy
+    }
 
     override fun onRequestPermissionsResult(
         requestCode: Int,
