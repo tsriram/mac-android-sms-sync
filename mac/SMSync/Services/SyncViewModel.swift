@@ -435,6 +435,14 @@ class SyncViewModel: ObservableObject {
                 guard connectionRevision == revision else { return }
                 disconnect()
                 connectionState = .error(SMSSyncClient.SyncError.incompatibleProtocol.localizedDescription)
+            } catch let error as SMSSyncClient.SyncError {
+                guard connectionRevision == revision else { return }
+                switch error {
+                case .permissionDenied, .responseTooLarge, .invalidResponse, .invalidURL:
+                    disconnect()
+                    connectionState = .error(error.localizedDescription)
+                default: scheduleReconnectRetry()
+                }
             } catch {
                 guard connectionRevision == revision else { return }
                 connectionState = .recovering("Could not finish syncing. Check that your phone is running SMSync on the same Wi-Fi. Retrying automatically; saved progress is kept.")
@@ -484,7 +492,7 @@ class SyncViewModel: ObservableObject {
             requirePairing()
         } catch {
             guard !Task.isCancelled, connectionRevision == revision, wantsConnection else { return }
-            contactWarning = "Contact names are unavailable. Messages are still available; names will be retried on the next sync."
+            contactWarning = "Contact names are unavailable. Check Contacts access on your phone. Messages are still available; names will be retried on the next sync."
         }
     }
 

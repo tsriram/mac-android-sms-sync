@@ -14,14 +14,16 @@ class ContactReader(private val contentResolver: ContentResolver) {
             ContactsContract.CommonDataKinds.Phone.NUMBER
         )
 
-        val cursor = contentResolver.query(uri, projection, null, null, null) ?: return contacts
+        val cursor = contentResolver.query(uri, projection, null, null, null) ?: throw java.io.IOException("Contacts provider unavailable")
 
         cursor.use {
             if (!it.moveToFirst()) return contacts
             do {
                 val name = it.getString(it.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME))
                 val number = it.getString(it.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER))
+                if ((name?.length ?: 0) > 512 || (number?.length ?: 0) > 512) throw ProtocolLimits.Exceeded()
                 if (!name.isNullOrBlank() && !number.isNullOrBlank()) {
+                    if (contacts.size >= ProtocolLimits.CONTACTS) throw ProtocolLimits.Exceeded()
                     contacts.add(Contact(name = name, number = number))
                 }
             } while (it.moveToNext())

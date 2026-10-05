@@ -15,7 +15,7 @@
 
 Live sockets use a 45-second read timeout, allowing the Mac's 30-second heartbeat interval. Ordinary HTTP sockets retain NanoHTTPD's shorter read timeout. The installed NanoWSD implementation serializes `sendFrame`; the outer deadline also bounds waiting for that frame-write lock.
 
-A canceled ContentResolver query depends on the provider honoring cancellation; Java interruption cannot forcibly terminate arbitrary provider work. The screen admits no replacement count query until its existing query returns. Network handlers retain global slots when blocked, bounding resource growth at the expense of availability. These limits do not constitute complete protocol/denial-of-service hardening; frame/body limits and request-level deadlines remain item 12.
+A canceled ContentResolver query depends on the provider honoring cancellation; Java interruption cannot forcibly terminate arbitrary provider work. The screen admits no replacement count query until its existing query returns. Network handlers retain global slots when blocked, bounding resource growth at the expense of availability. These limits do not constitute complete protocol/denial-of-service hardening; item 12 adds frame/body/response limits and request-level deadlines; see [protocol limits](PROTOCOL_LIMITS.md).
 
 The count labeled Phone numbers counts phone-number provider rows, not unique people. It no longer loads every contact name and number merely to display a count.
 

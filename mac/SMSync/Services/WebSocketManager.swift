@@ -42,8 +42,9 @@ class WebSocketManager: ObservableObject {
         guard let url = PhoneEndpoint.url(scheme: "wss", host: host, port: port, path: "/ws") else { return }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
-        let session = PinnedSessionDelegate.session(fingerprint: fingerprint)
+        let session = PinnedSessionDelegate.webSocketSession(fingerprint: fingerprint)
         let task = session.webSocketTask(with: request)
+        task.maximumMessageSize = 64 * 1024
         self.session = session
         socket = task
         let ticket = generation

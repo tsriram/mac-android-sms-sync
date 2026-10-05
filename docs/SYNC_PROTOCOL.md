@@ -4,7 +4,7 @@ Update both apps. The Mac requires `syncProtocol: 2` from the authenticated `/ap
 
 ## Pages and checkpoints
 
-The first request is `GET /api/sync?after=0&limit=200`. Android reads the highest SMS `_id` as the pass's upper bound. Subsequent requests include that `upper` and the last committed `next` value. IDs, cursors, and millisecond timestamps are 64-bit integers. The server permits 1–500 messages per page; this Mac requests and accepts at most 200.
+The first request is `GET /api/sync?after=0&limit=200`. Android reads the highest SMS `_id` as the pass's upper bound. Subsequent requests include that `upper` and the last committed `next` value. IDs, cursors, and millisecond timestamps are 64-bit integers. The server permits 1–200 messages per page; this Mac requests and accepts at most 200.
 
 Each response contains `protocol`, `after`, `upper`, `next`, `hasMore`, and ordered `messages`. Android queries `_id > after AND _id <= upper`, in ascending ID order, and reads one extra row to detect another page. A nonterminal page advances `next` to its last message. A terminal page advances it to `upper`, including when the provider is empty. A null provider cursor is an error, never evidence that messages were deleted. Invalid provider ordering/ranges also fail the request. [Android provider query guidance](https://developer.android.com/guide/topics/providers/content-provider-basics)
 
@@ -38,3 +38,5 @@ Both application builds compile. No tests or runtime migration/recovery scenario
 ## Recent-message preview
 
 Updated Android advertises `recentPreview: true`. Authenticated `GET /api/recent` returns at most 200 recent-by-date messages, sorted by ID in a validated page envelope. Its interval is **not authoritative**: the Mac uses it only for upserts before reconciliation. It never deletes missing IDs, changes an existing checkpoint, or records completion. Optional preview failure falls back to normal reconciliation; authorization, cancellation, and storage failures still stop work. See [large-history performance](LARGE_HISTORY.md).
+
+Request, field, response, and deadline limits are specified in [protocol limits](PROTOCOL_LIMITS.md). Oversized authoritative pages fail without advancing checkpoints or omitting rows.

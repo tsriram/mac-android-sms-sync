@@ -86,13 +86,21 @@ final class PinnedSessionDelegate: NSObject, URLSessionTaskDelegate {
         completionHandler(nil)
     }
 
-    static func session(fingerprint: String) -> URLSession {
+    static func session(fingerprint: String) -> URLSession { makeSession(fingerprint: fingerprint, resourceTimeout: 60) }
+
+    static func webSocketSession(fingerprint: String) -> URLSession {
+        makeSession(fingerprint: fingerprint, resourceTimeout: 24 * 60 * 60)
+    }
+
+    private static func makeSession(fingerprint: String, resourceTimeout: TimeInterval) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.tlsMinimumSupportedProtocolVersion = .TLSv12
         configuration.urlCredentialStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForRequest = 15
+        configuration.timeoutIntervalForResource = resourceTimeout
+        configuration.httpMaximumConnectionsPerHost = 4
         return URLSession(configuration: configuration, delegate: PinnedSessionDelegate(fingerprint: fingerprint), delegateQueue: nil)
     }
 }

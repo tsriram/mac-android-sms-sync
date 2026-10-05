@@ -15,7 +15,7 @@ class LocalServerAuthTest {
         val session = mock(NanoHTTPD.IHTTPSession::class.java)
         `when`(session.uri).thenReturn(path)
         `when`(session.method).thenReturn(method)
-        `when`(session.parms).thenReturn(mutableMapOf())
+        `when`(session.parameters).thenReturn(mutableMapOf())
         `when`(session.headers).thenReturn(mutableMapOf<String, String>().apply {
             if (token != null) put("authorization", "Bearer $token")
         })
@@ -48,11 +48,11 @@ class LocalServerAuthTest {
 
     @Test fun registeredCredentialCanReadMessagesAndContacts() {
         val token = auth.pair(auth.generatePin())!!
-        `when`(sms.getAllSms(0, 500)).thenReturn(emptyList())
+        `when`(sms.getAllSms(0, 200)).thenReturn(emptyList())
         `when`(contacts.getAllContacts()).thenReturn(emptyList())
         assertEquals(NanoHTTPD.Response.Status.OK, server.serve(request("/api/sms", token)).status)
         assertEquals(NanoHTTPD.Response.Status.OK, server.serve(request("/api/contacts", token)).status)
-        verify(sms).getAllSms(0, 500)
+        verify(sms).getAllSms(0, 200)
         verify(contacts).getAllContacts()
     }
 
@@ -68,7 +68,8 @@ class LocalServerAuthTest {
         val pin = auth.generatePin()
         val session = request("/api/pair", method = NanoHTTPD.Method.POST)
         session.headers["content-type"] = "application/x-www-form-urlencoded"
-        session.parms["pin"] = pin
+        session.headers["content-length"] = "10"
+        `when`(session.inputStream).thenAnswer { "pin=$pin".byteInputStream() }
         val response = server.serve(session)
         assertEquals(NanoHTTPD.Response.Status.OK, response.status)
         val json = org.json.JSONObject(response.data.bufferedReader().readText())

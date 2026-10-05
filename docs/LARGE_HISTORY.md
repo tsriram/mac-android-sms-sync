@@ -26,7 +26,7 @@ Android requests provider-side row limits for recent and sync queries, while sti
 
 This is not a durable Android change journal. Changed histories still transfer a complete bounded traversal so old edits and deletions reconcile correctly. Changes missed by the observer can wait until the safety pass plus its duration. An SMS created and deleted entirely between observations cannot be recovered.
 
-Sidebar memory scales with conversation count, and initial summary generation issues count/latest queries per conversation. Migration, mass deletion/provider reset, and transactional cache clearing can still require substantial resources. Individual message/frame size limits remain item 12. Contact normalization and very large contact responses still need profiling. No numerical memory, latency, or battery targets have been established by builds alone.
+Sidebar memory scales with conversation count, and initial summary generation issues count/latest queries per conversation. Migration, mass deletion/provider reset, and transactional cache clearing can still require substantial resources. Individual message/frame size limits are now specified in [protocol limits](PROTOCOL_LIMITS.md). Contact normalization and very large contact responses still need profiling. No numerical memory, latency, or battery targets have been established by builds alone.
 
 Before marking item 11 complete:
 

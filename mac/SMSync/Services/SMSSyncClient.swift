@@ -58,6 +58,7 @@ class SMSSyncClient: ObservableObject {
             for message in messages {
                 guard message.id > previous, message.id <= next,
                       (-62_135_596_800_000...253_402_300_799_999).contains(message.date),
+                      message.address.utf16.count <= 512, message.body.utf16.count <= 16_384,
                       Int16(exactly: message.type) != nil else { throw SyncError.invalidResponse }
                 previous = message.id
             }
@@ -72,7 +73,7 @@ class SMSSyncClient: ObservableObject {
         if let upper { components.queryItems?.append(URLQueryItem(name: "upper", value: String(upper))) }
         guard let url = components.url else { throw SyncError.invalidURL }
         let (data, _) = try await authenticatedData(from: url)
-        let page = try JSONDecoder().decode(SyncPage.self, from: data)
+        let page = try Self.decode(SyncPage.self, from: data)
         try page.validate(after: after, upper: upper)
         return page
     }
@@ -112,13 +113,16 @@ class SMSSyncClient: ObservableObject {
             throw SyncError.invalidURL
         }
         let (data, _) = try await authenticatedData(from: url)
-        return try JSONDecoder().decode(DeviceInfo.self, from: data)
+        let info = try Self.decode(DeviceInfo.self, from: data)
+        guard !info.deviceName.isEmpty, info.deviceName.utf16.count <= 256, info.version.utf16.count <= 64,
+              (info.historyRevision?.utf16.count ?? 0) <= 128, (info.totalSMS ?? 0) >= 0 else { throw SyncError.invalidResponse }
+        return info
     }
 
     func fetchRecentPreview() async throws -> SyncPage {
         guard let baseURL, let url = URL(string: "\(baseURL)/api/recent") else { throw SyncError.invalidURL }
         let (data, _) = try await authenticatedData(from: url)
-        let page = try JSONDecoder().decode(SyncPage.self, from: data)
+        let page = try Self.decode(SyncPage.self, from: data)
         try page.validate(after: 0, upper: nil)
         return page
     }
@@ -133,28 +137,32 @@ class SMSSyncClient: ObservableObject {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data("pin=\(pin)".utf8)
         guard let session else { throw SecureConnectionError.missingIdentity }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await Self.boundedData(for: request, session: session, readUnauthorized: true)
         guard let http = response as? HTTPURLResponse else { throw SyncError.invalidResponse }
         guard http.statusCode == 200 || http.statusCode == 401 else {
             throw SyncError.httpStatus(http.statusCode)
         }
-        return try JSONDecoder().decode(PairResponse.self, from: data)
+        let pairing = try Self.decode(PairResponse.self, from: data)
+        guard (pairing.error?.utf16.count ?? 0) <= 1024 else { throw SyncError.invalidResponse }
+        return pairing
     }
 
-    func fetchAllSMS(offset: Int = 0, limit: Int = 500) async throws -> SMSResponse {
+    func fetchAllSMS(offset: Int = 0, limit: Int = 200) async throws -> SMSResponse {
+        guard (0...100_000).contains(offset), (1...200).contains(limit) else { throw SyncError.invalidURL }
         guard let baseURL, let url = URL(string: "\(baseURL)/api/sms?offset=\(offset)&limit=\(limit)") else {
             throw SyncError.invalidURL
         }
         let (data, _) = try await authenticatedData(from: url)
-        return try JSONDecoder().decode(SMSResponse.self, from: data)
+        let response = try Self.decode(SMSResponse.self, from: data)
+        guard response.total >= 0, response.messages.count <= limit else { throw SyncError.invalidResponse }
+        let messages = response.messages.sorted { $0.id < $1.id }
+        let upper = messages.last?.id ?? 0
+        try SyncPage(protocol: 2, after: 0, upper: upper, next: upper, hasMore: false, messages: messages).validate(after: 0, upper: nil)
+        return response
     }
 
     func fetchSMSSince(timestamp: Int64) async throws -> SMSResponse {
-        guard let baseURL, let url = URL(string: "\(baseURL)/api/sms?since=\(timestamp)") else {
-            throw SyncError.invalidURL
-        }
-        let (data, _) = try await authenticatedData(from: url)
-        return try JSONDecoder().decode(SMSResponse.self, from: data)
+        throw SyncError.incompatibleProtocol
     }
 
     func fetchContacts() async throws -> ContactsResponse {
@@ -162,7 +170,10 @@ class SMSSyncClient: ObservableObject {
             throw SyncError.invalidURL
         }
         let (data, _) = try await authenticatedData(from: url)
-        return try JSONDecoder().decode(ContactsResponse.self, from: data)
+        let response = try Self.decode(ContactsResponse.self, from: data)
+        guard response.contacts.count <= 10_000, response.total == response.contacts.count,
+              response.contacts.allSatisfy({ $0.name.utf16.count <= 512 && $0.number.utf16.count <= 512 }) else { throw SyncError.invalidResponse }
+        return response
     }
 
     func revokePairing() async throws {
@@ -171,13 +182,13 @@ class SMSSyncClient: ObservableObject {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await Self.boundedData(for: request, session: session)
         guard let http = response as? HTTPURLResponse else { throw SyncError.invalidResponse }
         // A previously revoked credential is already unable to access the phone.
         guard http.statusCode == 200 || http.statusCode == 401 else { throw SyncError.httpStatus(http.statusCode) }
         if http.statusCode == 200 {
             struct Revocation: Decodable { let revoked: Bool }
-            guard (try? JSONDecoder().decode(Revocation.self, from: data).revoked) == true else { throw SyncError.invalidResponse }
+            guard (try? Self.decode(Revocation.self, from: data).revoked) == true else { throw SyncError.invalidResponse }
         }
     }
 
@@ -186,10 +197,35 @@ class SMSSyncClient: ObservableObject {
         var request = URLRequest(url: url)
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")
         guard let session else { throw SecureConnectionError.missingIdentity }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await Self.boundedData(for: request, session: session)
         guard let http = response as? HTTPURLResponse else { throw SyncError.invalidResponse }
         if http.statusCode == 401 { throw SyncError.unauthorized }
+        if http.statusCode == 403 { throw SyncError.permissionDenied }
+        if http.statusCode == 413 { throw SyncError.responseTooLarge }
         guard http.statusCode == 200 else { throw SyncError.httpStatus(http.statusCode) }
+        return (data, response)
+    }
+
+    private nonisolated static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        do { return try JSONDecoder().decode(type, from: data) }
+        catch { throw SyncError.invalidResponse }
+    }
+
+    private nonisolated static func boundedData(for request: URLRequest, session: URLSession, readUnauthorized: Bool = false) async throws -> (Data, URLResponse) {
+        let limit = 8 * 1024 * 1024
+        let (bytes, response) = try await session.bytes(for: request)
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse else { throw SyncError.invalidResponse }
+        // Status errors do not need their response body; retain the code for route-specific handling.
+        if http.statusCode != 200 && !(http.statusCode == 401 && readUnauthorized) { return (Data(), response) }
+        guard response.expectedContentLength <= Int64(limit) else { throw SyncError.responseTooLarge }
+        guard response.mimeType?.lowercased() == "application/json" else { throw SyncError.invalidResponse }
+        var data = Data()
+        for try await byte in bytes {
+            try Task.checkCancellation()
+            guard data.count < limit else { throw SyncError.responseTooLarge }
+            data.append(byte)
+        }
         return (data, response)
     }
 
@@ -198,6 +234,8 @@ class SMSSyncClient: ObservableObject {
         case invalidURL
         case invalidResponse
         case unauthorized
+        case permissionDenied
+        case responseTooLarge
         case httpStatus(Int)
 
         var errorDescription: String? {
@@ -205,6 +243,8 @@ class SMSSyncClient: ObservableObject {
             case .incompatibleProtocol: return "Update the Android app to use resumable sync, then reconnect."
             case .invalidURL: return "The phone address or pairing PIN is invalid."
             case .invalidResponse: return "The phone returned an invalid response."
+            case .permissionDenied: return "Allow the required access in SMSync on your phone, start sync, and retry. Your pairing has been kept."
+            case .responseTooLarge: return "Phone data exceeds the supported transfer limits. Sync is paused and saved history is unchanged by this response."
             case .unauthorized: return "Pair this Mac with your phone again to continue."
             case .httpStatus(let status): return "The phone returned an error (\(status))."
             }

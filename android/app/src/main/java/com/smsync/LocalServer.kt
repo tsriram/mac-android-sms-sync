@@ -32,14 +32,21 @@ class LocalServer(
 
     // Close the socket before stream cleanup, without waiting for a WebSocket close frame.
     override fun createClientHandler(socket: java.net.Socket, input: java.io.InputStream): ClientHandler =
-        OwnedClientHandler(socket, input)
+        OwnedClientHandler(socket, ProtocolInputStream(input))
 
-    private inner class OwnedClientHandler(val socket: java.net.Socket, input: java.io.InputStream) : ClientHandler(input, socket) {
+    private inner class OwnedClientHandler(val socket: java.net.Socket, val input: ProtocolInputStream) : ClientHandler(input, socket) {
+        private val deadline = deadlines.schedule({ close() }, 30, java.util.concurrent.TimeUnit.SECONDS)
         override fun close() {
+            deadline.cancel(false)
             runCatching { socket.close() }
             super.close()
         }
-        fun enableLiveTimeout() { socket.soTimeout = 45_000 }
+        fun enableLiveTimeout() {
+            socket.soTimeout = 45_000
+            input.startFrameDeadline = { deadlines.schedule({ close() }, 5, java.util.concurrent.TimeUnit.SECONDS) }
+            input.live = true
+            deadline.cancel(false)
+        }
     }
 
     private val wsClients = java.util.concurrent.CopyOnWriteArraySet<SmsWebSocket>()
@@ -57,16 +64,37 @@ class LocalServer(
             return jsonResponse(JSONObject().put("error", "Sync paused on phone"), Response.Status.SERVICE_UNAVAILABLE)
         }
         return try {
-            serveAvailable(session)
+            serveAvailable(session).also { if (session.uri != "/ws") it.addHeader("Connection", "close") }
+        } catch (_: ProtocolLimits.Exceeded) {
+            jsonResponse(JSONObject().put("error", "Data exceeds supported size").put("code", "size_limit"), Response.Status.PAYLOAD_TOO_LARGE)
         } catch (error: SecurityException) {
             onSmsAccessLost()
             jsonResponse(JSONObject().put("error", "SMS access unavailable on phone"), Response.Status.FORBIDDEN)
+        } catch (_: IOException) {
+            jsonResponse(JSONObject().put("error", "Phone data is temporarily unavailable").put("code", "provider_unavailable"), Response.Status.SERVICE_UNAVAILABLE)
+        } catch (_: RuntimeException) {
+            jsonResponse(JSONObject().put("error", "Could not read phone data").put("code", "provider_failure"), Response.Status.INTERNAL_ERROR)
         }
     }
 
     private fun serveAvailable(session: IHTTPSession): NanoHTTPD.Response {
         val uri = session.uri
-        val params = session.parms
+        val allowed = when (uri) {
+            "/api/info" -> setOf("light")
+            "/api/sync" -> setOf("after", "upper", "limit")
+            "/api/sms" -> setOf("offset", "limit")
+            else -> emptySet()
+        }
+        val values = session.parameters
+        if (values.any { it.key !in allowed || it.value.size != 1 } ||
+            session.headers.containsKey("transfer-encoding") || session.headers.containsKey("content-encoding")) {
+            return jsonResponse(JSONObject().put("error", "Unsupported or duplicate parameters"), Response.Status.BAD_REQUEST)
+        }
+        val params = values.mapValues { it.value.single() }
+        val bodyLength = session.headers["content-length"]
+        if (uri != "/api/pair" && bodyLength != null && bodyLength != "0") {
+            return jsonResponse(JSONObject().put("error", "Request body is not supported"), Response.Status.BAD_REQUEST)
+        }
 
         if (uri == "/api/pair") {
             if (session.method != Method.POST) {
@@ -76,14 +104,17 @@ class LocalServer(
             if (session.headers["content-type"]?.substringBefore(';')?.trim() != "application/x-www-form-urlencoded") {
                 return jsonResponse(JSONObject().put("error", "Expected form data"), Response.Status.BAD_REQUEST)
             }
-            return try {
-                session.parseBody(mutableMapOf())
-                handlePair(session.parms)
-            } catch (e: IOException) {
-                jsonResponse(JSONObject().put("error", "Could not complete pairing"), Response.Status.INTERNAL_ERROR)
-            } catch (e: ResponseException) {
-                jsonResponse(JSONObject().put("error", "Invalid pairing request"), Response.Status.BAD_REQUEST)
+            if (bodyLength != "10") return jsonResponse(JSONObject().put("error", "Expected a six-digit PIN"), Response.Status.BAD_REQUEST)
+            val body = ByteArray(10)
+            var read = 0
+            while (read < body.size) {
+                val count = session.inputStream.read(body, read, body.size - read)
+                if (count < 0) throw IOException("Incomplete pairing request")
+                read += count
             }
+            val form = String(body, Charsets.US_ASCII)
+            if (!Regex("pin=[0-9]{6}").matches(form)) return jsonResponse(JSONObject().put("error", "Invalid PIN format"), Response.Status.BAD_REQUEST)
+            return handlePair(mapOf("pin" to form.substring(4)))
         }
 
         if (uri !in setOf("/api/info", "/api/recent", "/api/sync", "/api/sms", "/api/contacts", "/api/unpair", "/ws")) {
@@ -108,11 +139,13 @@ class LocalServer(
         if (session.method != Method.GET) {
             return jsonResponse(JSONObject().put("error", "Use GET"), Response.Status.METHOD_NOT_ALLOWED)
         }
+        if (params.any { (key, value) -> key != "light" && (value.isEmpty() || !value.all { it in '0'..'9' }) } ||
+            (params.containsKey("light") && params["light"] !in setOf("0", "1"))) {
+            return jsonResponse(JSONObject().put("error", "Invalid numeric parameter"), Response.Status.BAD_REQUEST)
+        }
         return when (uri) {
             "/api/info" -> handleInfo(params["light"] == "1")
-            "/api/recent" -> try { handleRecent() } catch (_: IOException) {
-                jsonResponse(JSONObject().put("error", "Recent messages unavailable"), Response.Status.SERVICE_UNAVAILABLE)
-            }
+            "/api/recent" -> handleRecent()
             "/api/sync" -> handleSync(params)
             "/api/sms" -> handleSms(params)
             "/api/contacts" -> handleContacts()
@@ -143,10 +176,13 @@ class LocalServer(
         val messages = smsReader.recentMessages().sortedBy { it.id }
         val upper = messages.lastOrNull()?.id ?: 0L
         val array = JSONArray()
-        messages.forEach { msg -> array.put(JSONObject().apply {
-            put("id", msg.id); put("address", msg.address); put("body", msg.body)
-            put("date", msg.date); put("type", msg.type); put("read", msg.read)
-        }) }
+        var budget = 512
+        messages.forEach { msg ->
+            val value = messageJSON(msg)
+            budget += value.toString().toByteArray(Charsets.UTF_8).size
+            if (budget > ProtocolLimits.RESPONSE_BYTES) throw ProtocolLimits.Exceeded()
+            array.put(value)
+        }
         return jsonResponse(JSONObject().apply {
             put("protocol", 2); put("after", 0); put("upper", upper); put("next", upper)
             put("hasMore", false); put("messages", array)
@@ -180,48 +216,29 @@ class LocalServer(
         val limit = params["limit"]?.toIntOrNull() ?: 200
         if (after == null || after < 0 || (params.containsKey("upper") && upper == null) ||
             (upper != null && upper < after) || (upper == null && after != 0L) ||
-            limit !in 1..500 || (params.containsKey("limit") && params["limit"]?.toIntOrNull() == null)) {
+            limit !in 1..200 || (params.containsKey("limit") && params["limit"]?.toIntOrNull() == null)) {
             return jsonResponse(JSONObject().put("error", "Invalid sync cursor"), Response.Status.BAD_REQUEST)
         }
         return try {
             val page = smsReader.syncPage(after, upper, limit)
-            val messages = JSONArray()
-            page.messages.forEach { msg -> messages.put(JSONObject().apply {
-                put("id", msg.id); put("address", msg.address); put("body", msg.body)
-                put("date", msg.date); put("type", msg.type); put("read", msg.read)
-            }) }
+            val messages = messageArray(page.messages)
             jsonResponse(JSONObject().apply {
                 put("protocol", 2); put("after", after); put("upper", page.upper)
                 put("next", page.next); put("hasMore", page.hasMore); put("messages", messages)
             }).also { onDataRequested() }
+        } catch (error: ProtocolLimits.Exceeded) { throw error
         } catch (_: IOException) {
             jsonResponse(JSONObject().put("error", "SMS provider unavailable; retry sync"), Response.Status.SERVICE_UNAVAILABLE)
         }
     }
 
     private fun handleSms(params: Map<String, String>): NanoHTTPD.Response {
-        val since = params["since"]?.toLongOrNull()
-        val offset = params["offset"]?.toIntOrNull() ?: 0
-        val limit = params["limit"]?.toIntOrNull() ?: 500
+        val offset = params["offset"]?.toIntOrNull() ?: if (params.containsKey("offset")) -1 else 0
+        val limit = params["limit"]?.toIntOrNull() ?: if (params.containsKey("limit")) -1 else 200
+        if (offset !in 0..100_000 || limit !in 1..200) return jsonResponse(JSONObject().put("error", "Invalid page bounds"), Response.Status.BAD_REQUEST)
+        val messages = smsReader.getAllSms(offset, limit)
 
-        val messages = if (since != null) {
-            smsReader.getSmsSince(since)
-        } else {
-            smsReader.getAllSms(offset, limit)
-        }
-
-        val messagesArray = JSONArray()
-        messages.forEach { msg ->
-            messagesArray.put(JSONObject().apply {
-                put("id", msg.id)
-                put("address", msg.address)
-                put("body", msg.body)
-                put("date", msg.date)
-                put("type", msg.type)
-                put("read", msg.read)
-            })
-        }
-
+        val messagesArray = messageArray(messages)
         val json = JSONObject().apply {
             put("messages", messagesArray)
             put("total", smsReader.getTotalCount())
@@ -234,14 +251,19 @@ class LocalServer(
     private fun handleContacts(): NanoHTTPD.Response {
         val contactsArray = JSONArray()
         // Contacts are optional, including revocation between the check and provider query.
-        val contacts = if (hasContactsAccess()) try {
-            contactReader.getAllContacts()
-        } catch (_: SecurityException) { emptyList() } else emptyList()
+        if (!hasContactsAccess()) return jsonResponse(JSONObject().put("error", "Allow Contacts access on your phone").put("code", "contacts_permission"), Response.Status.FORBIDDEN)
+        val contacts = try { contactReader.getAllContacts() } catch (_: SecurityException) {
+            return jsonResponse(JSONObject().put("error", "Allow Contacts access on your phone").put("code", "contacts_permission"), Response.Status.FORBIDDEN)
+        }
+        var contactBytes = 512
         contacts.forEach { contact ->
-            contactsArray.put(JSONObject().apply {
+            val value = JSONObject().apply {
                 put("name", contact.name)
                 put("number", contact.number)
-            })
+            }
+            contactBytes += value.toString().toByteArray(Charsets.UTF_8).size + 1
+            if (contactBytes > ProtocolLimits.RESPONSE_BYTES) throw ProtocolLimits.Exceeded()
+            contactsArray.put(value)
         }
         onDataRequested()
         return jsonResponse(JSONObject().apply {
@@ -250,9 +272,31 @@ class LocalServer(
         })
     }
 
+    private fun messageJSON(msg: com.smsync.models.SmsMessage): JSONObject {
+        if (msg.body.length > ProtocolLimits.MESSAGE_CHARS || msg.address.length > ProtocolLimits.ADDRESS_CHARS) throw ProtocolLimits.Exceeded()
+        return JSONObject().apply {
+            put("id", msg.id); put("address", msg.address); put("body", msg.body)
+            put("date", msg.date); put("type", msg.type); put("read", msg.read)
+        }
+    }
+
+    private fun messageArray(rows: List<com.smsync.models.SmsMessage>): JSONArray {
+        val result = JSONArray()
+        var size = 512
+        rows.forEach {
+            val value = messageJSON(it)
+            size += value.toString().toByteArray(Charsets.UTF_8).size + 1
+            if (size > ProtocolLimits.RESPONSE_BYTES) throw ProtocolLimits.Exceeded()
+            result.put(value)
+        }
+        return result
+    }
+
     private fun jsonResponse(json: JSONObject, status: Response.Status = Response.Status.OK): NanoHTTPD.Response {
-        return newFixedLengthResponse(status, "application/json", json.toString())
-            .also { it.addHeader("Cache-Control", "no-store") }
+        val text = json.toString()
+        if (text.toByteArray(Charsets.UTF_8).size > ProtocolLimits.RESPONSE_BYTES) throw ProtocolLimits.Exceeded()
+        return newFixedLengthResponse(status, "application/json", text)
+            .also { it.addHeader("Cache-Control", "no-store"); it.addHeader("Connection", "close") }
     }
 
     // Provider changes are invalidations, including edits and deletes. The authenticated
