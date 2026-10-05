@@ -495,21 +495,21 @@ struct MessageBubbleRow: View {
 struct CopyOTPButton: View {
     let otp: String
     @State private var copied = false
+    @State private var copyFailed = false
+    @State private var copyRevision = 0
 
     var body: some View {
         Button {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
-            pasteboard.setString(otp, forType: .string)
-            copied = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
-                if copied { copied = false }
-            }
+            copied = pasteboard.setString(otp, forType: .string)
+            copyFailed = !copied
+            copyRevision += 1
         } label: {
             HStack(spacing: 3) {
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 9, weight: .bold))
-                Text(copied ? "Copied" : "Copy OTP")
+                Text(copied ? "Copied" : copyFailed ? "Try Again" : "Copy OTP")
                     .font(.system(size: 10, weight: .semibold))
             }
             .frame(width: 76)
@@ -536,5 +536,23 @@ struct CopyOTPButton: View {
         .buttonStyle(.plain)
         .foregroundStyle(Color.white)
         .animation(.easeInOut(duration: 0.15), value: copied)
+        .help(copyFailed ? "Could not copy the code. Try again." : "Copy verification code")
+        .accessibilityLabel("Copy verification code")
+        .accessibilityValue(copied ? "Copied" : copyFailed ? "Copy failed. Try again." : "")
+        .task(id: copyRevision) {
+            guard copied else { return }
+            do { try await Task.sleep(nanoseconds: 1_200_000_000) }
+            catch { return }
+            copied = false
+        }
+        .onChange(of: otp) { _ in
+            copyRevision += 1
+            copied = false
+            copyFailed = false
+        }
+        .onDisappear {
+            copied = false
+            copyFailed = false
+        }
     }
 }

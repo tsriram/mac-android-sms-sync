@@ -260,3 +260,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Added minute-based label refresh without resetting page identity, plus timezone/locale notification handling to regroup the displayed snapshot. Date formatting uses the same calendar/timezone. Timezone changes can legitimately change layout; exact pixel preservation across calendar regrouping is not claimed.
 - Validation: final Mac `swift build` and `git diff --check` passed. A repository-root build invocation found no Package.swift; the Mac-directory builds succeeded. No tests were added or run. Midnight/DST/year boundaries, timezone/locale changes, stable append behavior, and scroll preservation still require runtime acceptance.
 - Updated TODO and conversation documentation. Item 16 implementation is complete but remains unchecked pending acceptance, including the read-state migration checks from the preceding commit. Next implementation item: message interactions, OTPs, and search (item 17).
+
+## 2026-10-05 — Correct OTP extraction and clipboard feedback
+
+- Commit subject: `fix: extract OTP digits and report clipboard results`
+- Started item 17 by fixing keyword-first OTP extraction, which previously returned a keyword capture instead of digits. Both directions now use a named code capture and noncapturing keyword groups; patterns compile once for reuse.
+- Restricted shortcuts to isolated 4–8 ASCII digits near a recognized keyword, preserved leading zeros, prevented partial longer/alphanumeric tokens and numeric/newline gaps, suppressed distinct matched candidates, and bounded scanning of legacy message bodies. No bare-number fallback or code-validity claim was added.
+- Copy feedback now checks the pasteboard result before showing Copied and offers Try Again on failure. Replaced the uncancelled delayed callback with a view-owned task; repeated copying, code changes, and disappearance reset/cancel feedback. Added help and accessibility status text without logging codes or reading clipboard content.
+- Validation: Mac `swift build` and `git diff --check` passed. No tests were added or run. Detection cases, clipboard failures, rapid copying, edits, view disappearance, keyboard access, and VoiceOver remain runtime acceptance checks.
+- Updated TODO and added `docs/MESSAGE_INTERACTIONS.md`. Item 17 remains partial; next are message selection/copying, links, keyboard actions, and full-history search/navigation. Android was unchanged.
