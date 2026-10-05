@@ -33,12 +33,6 @@ struct ConversationListView: View {
             }
             .listStyle(.plain)
         }
-        .onAppear {
-            database.refreshConversations()
-        }
-        .onChange(of: viewModel.messagesSynced) { _ in
-            database.refreshConversations()
-        }
     }
 
     private var sidebarSearchField: some View {

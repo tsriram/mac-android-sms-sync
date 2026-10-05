@@ -20,9 +20,13 @@ class SmsReader(private val contentResolver: ContentResolver) {
         val messages = mutableListOf<SmsMessage>()
         val projection = arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY,
             Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.READ)
-        val cursor = contentResolver.query(Telephony.Sms.CONTENT_URI, projection,
-            "${Telephony.Sms._ID} > ? AND ${Telephony.Sms._ID} <= ?",
-            arrayOf(after.toString(), boundary.toString()), "${Telephony.Sms._ID} ASC")
+        val arguments = android.os.Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${Telephony.Sms._ID} > ? AND ${Telephony.Sms._ID} <= ?")
+            putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(after.toString(), boundary.toString()))
+            putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${Telephony.Sms._ID} ASC")
+            putInt(ContentResolver.QUERY_ARG_LIMIT, limit + 1)
+        }
+        val cursor = contentResolver.query(Telephony.Sms.CONTENT_URI, projection, arguments, null)
             ?: throw java.io.IOException("SMS provider unavailable")
         var more = false
         cursor.use {
@@ -37,6 +41,25 @@ class SmsReader(private val contentResolver: ContentResolver) {
             }
         }
         return SyncPage(messages, boundary, if (more) messages.last().id else boundary, more)
+    }
+
+    fun recentMessages(): List<SmsMessage> {
+        val projection = arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY,
+            Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.READ)
+        val arguments = android.os.Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${Telephony.Sms.DATE} DESC, ${Telephony.Sms._ID} DESC")
+            putInt(ContentResolver.QUERY_ARG_LIMIT, 200)
+        }
+        val cursor = contentResolver.query(Telephony.Sms.CONTENT_URI, projection, arguments, null)
+            ?: throw java.io.IOException("SMS provider unavailable")
+        val messages = mutableListOf<SmsMessage>()
+        cursor.use {
+            while (messages.size < 200 && it.moveToNext()) {
+                messages.add(SmsMessage(it.getLong(0), it.getString(1) ?: "", it.getString(2) ?: "",
+                    it.getLong(3), it.getInt(4), it.getInt(5) == 1))
+            }
+        }
+        return messages
     }
 
     fun getAllSms(offset: Int = 0, limit: Int = 500): List<SmsMessage> {

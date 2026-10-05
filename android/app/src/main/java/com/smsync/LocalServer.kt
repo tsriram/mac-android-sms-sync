@@ -21,6 +21,8 @@ class LocalServer(
     private val onSmsAccessLost: () -> Unit = {}
 ) : NanoWSD(hostname, 8484) {
 
+    private val historyEpoch = java.util.UUID.randomUUID().toString()
+    private val historyGeneration = java.util.concurrent.atomic.AtomicLong(0)
     private val requests = BoundedRequestRunner()
     private val membershipLock = Any()
     private val deadlines = java.util.concurrent.ScheduledThreadPoolExecutor(1) { task ->
@@ -84,7 +86,7 @@ class LocalServer(
             }
         }
 
-        if (uri !in setOf("/api/info", "/api/sync", "/api/sms", "/api/contacts", "/api/unpair", "/ws")) {
+        if (uri !in setOf("/api/info", "/api/recent", "/api/sync", "/api/sms", "/api/contacts", "/api/unpair", "/ws")) {
             return newFixedLengthResponse(Response.Status.NOT_FOUND, "text/plain", "Not found")
         }
         if (!authManager.isAuthorized(session.headers["authorization"])) {
@@ -107,7 +109,10 @@ class LocalServer(
             return jsonResponse(JSONObject().put("error", "Use GET"), Response.Status.METHOD_NOT_ALLOWED)
         }
         return when (uri) {
-            "/api/info" -> handleInfo()
+            "/api/info" -> handleInfo(params["light"] == "1")
+            "/api/recent" -> try { handleRecent() } catch (_: IOException) {
+                jsonResponse(JSONObject().put("error", "Recent messages unavailable"), Response.Status.SERVICE_UNAVAILABLE)
+            }
             "/api/sync" -> handleSync(params)
             "/api/sms" -> handleSms(params)
             "/api/contacts" -> handleContacts()
@@ -119,15 +124,33 @@ class LocalServer(
         return SmsWebSocket(handshake)
     }
 
-    private fun handleInfo(): NanoHTTPD.Response {
+    private fun handleInfo(light: Boolean): NanoHTTPD.Response {
         val json = JSONObject().apply {
             put("deviceName", android.os.Build.MODEL)
-            put("totalSMS", smsReader.getTotalCount())
-            put("lastMessageTimestamp", smsReader.getLatestTimestamp())
+            if (!light) {
+                put("totalSMS", smsReader.getTotalCount())
+                put("lastMessageTimestamp", smsReader.getLatestTimestamp())
+            }
+            put("historyRevision", "$historyEpoch:${historyGeneration.get()}")
+            put("recentPreview", true)
             put("version", "2.0")
             put("syncProtocol", 2)
         }
         return jsonResponse(json)
+    }
+
+    private fun handleRecent(): NanoHTTPD.Response {
+        val messages = smsReader.recentMessages().sortedBy { it.id }
+        val upper = messages.lastOrNull()?.id ?: 0L
+        val array = JSONArray()
+        messages.forEach { msg -> array.put(JSONObject().apply {
+            put("id", msg.id); put("address", msg.address); put("body", msg.body)
+            put("date", msg.date); put("type", msg.type); put("read", msg.read)
+        }) }
+        return jsonResponse(JSONObject().apply {
+            put("protocol", 2); put("after", 0); put("upper", upper); put("next", upper)
+            put("hasMore", false); put("messages", array)
+        })
     }
 
     private fun handlePair(params: Map<String, String>): NanoHTTPD.Response {
@@ -235,6 +258,7 @@ class LocalServer(
     // Provider changes are invalidations, including edits and deletes. The authenticated
     // paged API is the only source of truth; socket delivery is never a durable checkpoint.
     fun broadcastSyncRequired() {
+        historyGeneration.incrementAndGet()
         if (closed || !isAvailable()) return
         try {
             delivery.execute {

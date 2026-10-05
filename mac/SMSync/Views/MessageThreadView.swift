@@ -6,13 +6,17 @@ struct MessageThreadView: View {
     @State private var showDetails = false
     @ObservedObject private var contacts = ContactResolver.shared
 
-    private let messageGroups: [MessageGroup]
-
-    init(conversation: Conversation) {
-        self.conversation = conversation
-        let ascending = conversation.messages.sorted { $0.date < $1.date }
-        self.messageGroups = MessageGroup.build(from: ascending)
-    }
+    @ObservedObject private var database = SMSDatabase.shared
+    @State private var messages: [SMSMessage] = []
+    @State private var cursors: [SMSDatabase.MessageCursor] = []
+    @State private var older: SMSDatabase.MessageCursor?
+    @State private var loading = false
+    @State private var loadError: String?
+    @State private var retry = 0
+    @State private var pageID = UUID()
+    @State private var loadedBefore: SMSDatabase.MessageCursor?
+    private var before: SMSDatabase.MessageCursor? { cursors.last }
+    private struct LoadKey: Hashable { let cursor: SMSDatabase.MessageCursor?; let revision: Int; let retry: Int }
 
     private var contactName: String {
         let name = ContactResolver.shared.displayName(for: conversation.contactName)
@@ -26,19 +30,47 @@ struct MessageThreadView: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 0) {
-                MessageScrollView(groups: messageGroups)
+                HStack {
+                    Button("Older messages") { if let older { cursors.append(older) } }
+                        .disabled(older == nil || loading)
+                    Button("Newer messages") { if !cursors.isEmpty { cursors.removeLast() } }
+                        .disabled(cursors.isEmpty || loading)
+                    Spacer()
+                    Text("\(messages.count) of \(conversation.messageCount) messages").font(.caption).foregroundStyle(.secondary)
+                    Button("Latest") { cursors.removeAll() }.disabled(cursors.isEmpty || loading)
+                }.padding(8)
+                if let error = loadError {
+                    HStack { Text(error).font(.caption); Button("Retry") { retry += 1 } }.padding(8)
+                }
+                if loading && messages.isEmpty { ProgressView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+                else { MessageScrollView(groups: MessageGroup.build(from: messages)).id(pageID) }
+                if loading && !messages.isEmpty { ProgressView().controlSize(.small) }
             }
 
             if showDetails {
                 ThreadDetailsPanel(
                     name: contactName,
                     phone: friendlyNumber,
-                    messageCount: conversation.messages.count,
+                    messageCount: conversation.messageCount,
                     lastMessageDate: conversation.lastMessageDate
                 )
                 .frame(width: 300)
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
+        }
+        .task(id: LoadKey(cursor: before, revision: database.threadRevisions[conversation.id] ?? 0, retry: retry)) {
+            loading = true
+            loadError = nil
+            do {
+                let page = try await database.messagePage(thread: conversation.id, before: before)
+                try Task.checkCancellation()
+                if messages.isEmpty || before != loadedBefore { pageID = UUID() }
+                loadedBefore = before
+                messages = page.messages
+                older = page.older
+            } catch is CancellationError { return }
+            catch { loadError = error.localizedDescription }
+            loading = false
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -92,7 +124,7 @@ struct MessageScrollView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 3) {
+                LazyVStack(spacing: 3) {
                     ForEach(groups) { group in
                         if group.isDateSeparator {
                             DateSeparator(day: group.date)
@@ -186,7 +218,7 @@ struct MessageGroup: Identifiable {
     let isOutgoing: Bool
     var isDateSeparator = false
 
-    var id: Date { date }
+    var id: String { isDateSeparator ? "day:\(date.timeIntervalSince1970)" : "message:\(messages.first?.id ?? 0)" }
 
     static func build(from messages: [SMSMessage]) -> [MessageGroup] {
         var groups: [MessageGroup] = []
@@ -199,7 +231,7 @@ struct MessageGroup: Identifiable {
         func flush() {
             guard !currentMessages.isEmpty else { return }
             groups.append(MessageGroup(
-                date: Date(timeIntervalSince1970: TimeInterval(currentMessages.last!.date / 1000)),
+                date: Date(timeIntervalSince1970: Double(currentMessages.last!.date) / 1000.0),
                 messages: currentMessages,
                 isOutgoing: currentOutgoing ?? false
             ))
@@ -209,10 +241,11 @@ struct MessageGroup: Identifiable {
 
         for message in messages {
             let messageDay = calendar.startOfDay(
-                for: Date(timeIntervalSince1970: TimeInterval(message.date / 1000))
+                for: Date(timeIntervalSince1970: Double(message.date) / 1000.0)
             )
 
-            if let day = currentDay, day != messageDay {
+            if currentDay != messageDay {
+                flush()
                 groups.append(MessageGroup(date: messageDay, messages: [], isOutgoing: false, isDateSeparator: true))
             }
 

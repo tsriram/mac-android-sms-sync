@@ -79,10 +79,12 @@ class SMSSyncClient: ObservableObject {
 
     struct DeviceInfo: Codable {
         let deviceName: String
-        let totalSMS: Int
-        let lastMessageTimestamp: Int64
+        let totalSMS: Int?
+        let lastMessageTimestamp: Int64?
         let version: String
         let syncProtocol: Int?
+        let historyRevision: String?
+        let recentPreview: Bool?
     }
 
     struct PairResponse: Codable {
@@ -106,11 +108,19 @@ class SMSSyncClient: ObservableObject {
     }
 
     func fetchDeviceInfo() async throws -> DeviceInfo {
-        guard let baseURL, let url = URL(string: "\(baseURL)/api/info") else {
+        guard let baseURL, let url = URL(string: "\(baseURL)/api/info?light=1") else {
             throw SyncError.invalidURL
         }
         let (data, _) = try await authenticatedData(from: url)
         return try JSONDecoder().decode(DeviceInfo.self, from: data)
+    }
+
+    func fetchRecentPreview() async throws -> SyncPage {
+        guard let baseURL, let url = URL(string: "\(baseURL)/api/recent") else { throw SyncError.invalidURL }
+        let (data, _) = try await authenticatedData(from: url)
+        let page = try JSONDecoder().decode(SyncPage.self, from: data)
+        try page.validate(after: 0, upper: nil)
+        return page
     }
 
     func initPairing(pin: String) async throws -> PairResponse {

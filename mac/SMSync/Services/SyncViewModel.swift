@@ -24,6 +24,8 @@ class SyncViewModel: ObservableObject {
     @Published private var sleeping = false
     private var reconnectAttempt = 0
     private var candidateIndex = 0
+    private var verifiedHistoryRevision: String?
+    private var lastFullPass: TimeInterval?
     @Published var pairingError: String?
     @Published var errorMessage: String?
 
@@ -88,6 +90,7 @@ class SyncViewModel: ObservableObject {
 
     func syncNow() {
         guard canSync else { return }
+        verifiedHistoryRevision = nil
         reconnectAttempt = 0
         retryWorkItem?.cancel(); retryWorkItem = nil
         if currentDevice != nil {
@@ -376,6 +379,24 @@ class SyncViewModel: ObservableObject {
                     socketRevision = revision
                 }
                 let checkpoint = try await database.checkpoint(for: identity, session: writer)
+                if checkpoint == nil, let remoteRevision = info.historyRevision,
+                   remoteRevision == verifiedHistoryRevision,
+                   let lastFullPass, (0..<900).contains(ProcessInfo.processInfo.systemUptime - lastFullPass) {
+                    connectionState = webSocketManager.isConnected ? .connected : .polling
+                    await fetchContactsIfNeeded(revision: revision)
+                    return
+                }
+                if info.recentPreview == true {
+                    do {
+                        let preview = try await syncClient.fetchRecentPreview()
+                        try Task.checkCancellation()
+                        guard connectionRevision == revision else { return }
+                        try await database.applySyncPage(preview, deviceID: identity, session: writer, previewOnly: true)
+                    } catch is CancellationError { throw CancellationError() }
+                    catch let error as SMSDatabase.StorageFailure { throw error }
+                    catch SMSSyncClient.SyncError.unauthorized { throw SMSSyncClient.SyncError.unauthorized }
+                    catch { /* Preview is optional; authoritative pages still reconcile history. */ }
+                }
                 var after = checkpoint?.after ?? 0
                 var upper = checkpoint?.upper
                 while true {
@@ -387,8 +408,6 @@ class SyncViewModel: ObservableObject {
                     try await database.applySyncPage(page, deviceID: identity, session: writer)
                     guard connectionRevision == revision else { return }
                     syncProgress += page.messages.count
-                    restoreSyncSummary()
-                    guard connectionRevision == revision else { return }
                     if !page.hasMore { break }
                     after = page.next
                     upper = page.upper
@@ -400,6 +419,8 @@ class SyncViewModel: ObservableObject {
                 restoreSyncSummary()
                 guard connectionRevision == revision else { return }
                 connectionState = webSocketManager.isConnected ? .connected : .polling
+                verifiedHistoryRevision = checkpoint == nil ? info.historyRevision : nil
+                lastFullPass = ProcessInfo.processInfo.systemUptime
                 reconnectAttempt = 0
                 candidateIndex = 0
                 pairingManager.saveLastKnown(host: device.hostName, port: device.port)
@@ -507,6 +528,8 @@ class SyncViewModel: ObservableObject {
     }
 
     private func disconnectSyncWork() {
+        verifiedHistoryRevision = nil
+        lastFullPass = nil
         connectionRevision = UUID()
         retryWorkItem?.cancel(); retryWorkItem = nil
         storageRetryTask?.cancel(); storageRetryTask = nil

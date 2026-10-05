@@ -19,9 +19,9 @@ Connection health describes the latest observation. A silent network failure may
 
 ## Durable statistics
 
-The Mac reads saved message count and `lastSyncTimestamp` for the paired certificate fingerprint from Core Data after opening storage and after committed pages. The timestamp is written with the final page's transaction. A partial pass does not advance it; a failed save cannot report completion. Restarting restores the same committed value. Different phones have separate summaries. Unpairing hides the old phone's summary while retaining its history; clearing history removes the summary and messages together.
+The Mac reads saved message count and `lastSyncTimestamp` for the paired certificate fingerprint from Core Data after opening storage and completed passes. The timestamp is written with the final page's transaction. Lightweight unchanged polls do not advance it; recent previews never advance it either. A partial pass does not advance it; a failed save cannot report completion. Restarting restores the same committed value. Different phones have separate summaries. Unpairing hides the old phone's summary while retaining its history; clearing history removes the summary and messages together.
 
-The menu labels this value Last completed, refreshes relative text periodically, and exposes the full date in a tooltip. Saved SMS is the number currently retained for the paired phone, including partially imported history. Archived history is still readable but is not counted as the currently paired phone's history.
+The menu labels this value Last completed, refreshes relative text periodically, and exposes the full date in a tooltip. Saved SMS is the number currently retained for the paired phone, including partially imported history after the next statistics refresh. Archived history is still readable but is not counted as the currently paired phone's history.
 
 Contact request failures are nonblocking and visible in the menu and main window. Unauthorized contact requests return to pairing. Contact permission disclosure, empty responses, cache freshness, and device scoping still need item 13.
 

@@ -97,7 +97,7 @@ See [SECURITY.md](SECURITY.md) for the trust model and validation details. Publi
 
 ## Resumable sync
 
-Update both apps for sync protocol 2. History imports in pages, with each page and its phone-specific checkpoint saved together. Reconnection resumes saved progress; repeated reconciliation picks up edits, deletions, and missed live events. Existing unscoped history remains separately labeled **Archived**. See [sync protocol and migration](docs/SYNC_PROTOCOL.md) for consistency, performance, and validation limits.
+Update both apps for sync protocol 2. History imports in pages, with each page and its phone-specific checkpoint saved together. Reconnection resumes saved progress; repeated reconciliation picks up edits, deletions, and missed live events. Existing unscoped history remains separately labeled **Archived**. The Mac shows compact conversation summaries and pages threads in windows of 200 messages. Updated phones supply a recent-message preview and lightweight unchanged-history checks. See [sync protocol and migration](docs/SYNC_PROTOCOL.md) and [large-history performance](docs/LARGE_HISTORY.md) for consistency, performance, and validation limits.
 
 ## Local history recovery
 

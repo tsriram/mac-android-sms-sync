@@ -25,7 +25,7 @@ Sync, discovery, sockets, pairing state, and contact observable state are main-a
 
 Contact-cache file lookup, directory creation, JSON encoding/decoding, and atomic writes now run in a separate serial actor. Loading cannot overwrite contacts received later. Saving retains at most one in-flight snapshot and one replacement snapshot, so disk backlog does not grow with updates. Sanitized read/write failures appear in the menu and main window. Menu contact counts now observe the contact resolver directly.
 
-Large conversation fetch/render work and contact normalization are still synchronous on their owning actor; performance changes belong to item 11. Contact identity/scoping, normalization policy, empty-response behavior, and deletion remain item 13. This change preserves those semantics.
+Conversation summaries now refresh on a private background context, and thread reads use a separate context with a 200-message window (item 11). Contact normalization remains synchronous on its owning actor; large contact sets still need profiling. Contact identity/scoping, normalization policy, empty-response behavior, and deletion remain item 13. This change preserves those semantics.
 
 ## Runtime acceptance still required
 

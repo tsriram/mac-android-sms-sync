@@ -15,7 +15,7 @@ The Mac validates version, echoed cursor/bound, ordering, unique IDs, bounds, pr
 3. Saves the next cursor and upper bound for this phone, or marks the pass complete.
 4. On completion, removes this phone's rows above the bound, covering a reset or emptied provider with a lower maximum ID.
 
-The verified Android certificate fingerprint identifies the phone. Network addresses and reissued pairing tokens do not define history identity. Only reconciliation pages write messages, so no concurrent live import can add records above a pass's bound. A failed save rolls back both history changes and the cursor. After interruption or Mac restart, the next connection resumes the last committed page boundary. A response received but not saved is requested again.
+The verified Android certificate fingerprint identifies the phone. Network addresses and reissued pairing tokens do not define history identity. The serial writer applies reconciliation pages and an optional recent-message preview fetched before the pass. Live socket events never write messages. The preview only upserts and does not change checkpoints or delete missing rows. A failed save rolls back both history changes and the cursor. After interruption or Mac restart, the next connection resumes the last committed page boundary. A response received but not saved is requested again.
 
 ## Consistency and live changes
 
@@ -23,14 +23,18 @@ This is a repeatable bounded traversal, **not a point-in-time snapshot** of Andr
 
 Content-observer notifications emit `sync_required` hints for inserts, edits, and deletions. Socket hints, socket reconnection, and a 10-second poll request the same single sync task. Hints received during an active pass are covered by a later poll; they never advance a durable checkpoint or write messages directly. Reconciliation continues even if an observer notification or socket event is lost. A complete pass over a quiescent provider converges local phone-scoped history to provider contents.
 
-Every poll currently scans history in pages. This favors correctness but needs the large-history performance work in TODO item 11 before public release. This protocol does not provide a durable Android change journal or recover a message created and deleted entirely between observations.
+With updated Android, a lightweight info request returns a server-instance/history revision. Unchanged polls skip reconciliation after a completed full pass in this connection. Changed revisions, manual sync, reconnect, and a 15-minute monotonic safety interval trigger full reconciliation. A resumed pass forces another complete pass before enabling this optimization. Missed observer changes can therefore take up to the safety interval plus pass duration to appear. Older servers without revision hints continue full polling. This protocol does not provide a durable Android change journal or recover a message created and deleted entirely between observations.
 
 ## Existing installations
 
-The Mac retains the original programmatic models and migrates through temporary stores before installing schema 3 uniqueness constraints. Unrecognized schemas or migration errors show a recovery notice rather than silently reset data. See [persistence and recovery](PERSISTENCE.md) for the current migration path and runtime validation still required. [Apple inferred mapping API](https://developer.apple.com/documentation/coredata/nsmappingmodel/inferredmappingmodel%28forsourcemodel%3Adestinationmodel%3A%29)
+The Mac retains the original programmatic models and migrates through temporary stores before installing schema 4 indexes and the retained schema 3 uniqueness constraints. Unrecognized schemas or migration errors show a recovery notice rather than silently reset data. See [persistence and recovery](PERSISTENCE.md) for the current migration path and runtime validation still required. [Apple inferred mapping API](https://developer.apple.com/documentation/coredata/nsmappingmodel/inferredmappingmodel%28forsourcemodel%3Adestinationmodel%3A%29)
 
 Existing messages have no trustworthy phone identity. They remain separate, labeled **Archived**, and are not deleted or assigned to the currently paired phone by reconciliation. Freshly downloaded history can therefore appear alongside an archived copy. Clear Local Cache explicitly removes all local history and checkpoints; the phone is unchanged. Legacy timestamps already truncated by earlier versions cannot be repaired in archived rows; newly imported messages retain millisecond precision.
 
 ## Validation status
 
 Both application builds compile. No tests or runtime migration/recovery scenarios were run for this change. Release validation still needs interrupted pages and saves, provider failures, tied timestamps, concurrent edits/deletions, provider reset/empty history, multiple phone identities, legacy-store migration, and large-history behavior. Item 6 tracks the remaining runtime persistence validation; item 7 tracks the full cancellation audit.
+
+## Recent-message preview
+
+Updated Android advertises `recentPreview: true`. Authenticated `GET /api/recent` returns at most 200 recent-by-date messages, sorted by ID in a validated page envelope. Its interval is **not authoritative**: the Mac uses it only for upserts before reconciliation. It never deletes missing IDs, changes an existing checkpoint, or records completion. Optional preview failure falls back to normal reconciliation; authorization, cancellation, and storage failures still stop work. See [large-history performance](LARGE_HISTORY.md).

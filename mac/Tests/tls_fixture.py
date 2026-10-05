@@ -46,7 +46,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.event()
         if not self.authorized():
             self.response(401, {"error": "Unauthorized"})
-        elif self.path == "/api/info":
+        elif self.path.split("?", 1)[0] == "/api/info":
             self.response(200, {"deviceName": "TLS fixture", "totalSMS": 0, "lastMessageTimestamp": 0, "version": "2"})
         elif self.path.startswith("/api/sms"):
             self.send_response(302)
