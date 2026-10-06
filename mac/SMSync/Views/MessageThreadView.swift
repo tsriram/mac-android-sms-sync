@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MessageThreadView: View {
     let conversation: Conversation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var searchTarget: SMSDatabase.SearchHit? = nil
     @State private var showingSearchResult = true
     private var through: SMSDatabase.MessageCursor? {
@@ -100,7 +101,7 @@ struct MessageThreadView: View {
                     lastMessageDate: conversation.lastMessageDate
                 )
                 .frame(width: 300)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+                .transition(reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity))
             }
         }
         .task(id: LoadKey(cursor: before, through: through, revision: database.threadRevisions[conversation.id] ?? 0, retry: retry)) {
@@ -155,7 +156,10 @@ struct MessageThreadView: View {
                     name: contactName,
                     phone: friendlyNumber,
                     detailsActive: showDetails,
-                    onToggleDetails: { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showDetails.toggle() } }
+                    onToggleDetails: {
+                        if reduceMotion { showDetails.toggle() }
+                        else { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showDetails.toggle() } }
+                    }
                 )
             }
         }
@@ -201,7 +205,9 @@ struct ConversationHeader: View {
             }
         }
         .buttonStyle(.plain)
-        .help("Toggle details")
+        .help("Toggle conversation details")
+        .accessibilityLabel("Conversation details for \(name)")
+        .accessibilityValue(detailsActive ? "Expanded" : "Collapsed")
     }
 }
 
@@ -285,52 +291,53 @@ struct ThreadDetailsPanel: View {
     let lastMessageDate: Date
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 12) {
-                AvatarView(name: name, size: 72)
+        ScrollView {
+            VStack(spacing: 0) {
+                VStack(spacing: 12) {
+                    AvatarView(name: name, size: 72)
+                        .padding(.top, 24)
+
+                    Text(name)
+                        .font(.title2)
+                        .multilineTextAlignment(.center)
+
+                    if !phone.isEmpty {
+                        Text(phone)
+                            .font(.body)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 24)
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 16) {
+                    Label {
+                        Text("\(messageCount) messages")
+                    } icon: {
+                        Image(systemName: "text.bubble")
+                            .foregroundStyle(.secondary)
+                    }
+
+                    Label {
+                        Text("Last activity \(lastMessageDate.formatted(date: .abbreviated, time: .shortened))")
+                    } icon: {
+                        Image(systemName: "clock")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.body)
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
+
+                Text("SMS shown read-only")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     .padding(.top, 24)
-
-                Text(name)
-                    .font(.title2)
-                    .multilineTextAlignment(.center)
-
-                if !phone.isEmpty {
-                    Text(phone)
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                }
+                    .padding(.bottom, 12)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 20)
-            .padding(.bottom, 24)
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 16) {
-                Label {
-                    Text("\(messageCount) messages")
-                } icon: {
-                    Image(systemName: "text.bubble")
-                        .foregroundStyle(.secondary)
-                }
-
-                Label {
-                    Text("Last activity \(lastMessageDate.formatted(date: .abbreviated, time: .shortened))")
-                } icon: {
-                    Image(systemName: "clock")
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .font(.body)
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
-
-            Spacer()
-
-            Text("SMS shown read-only")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .padding(.bottom, 12)
         }
         .background(.background)
     }

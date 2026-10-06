@@ -24,7 +24,7 @@ struct SettingsView: View {
             AboutTab()
                 .tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(width: 520, height: 440)
+        .frame(minWidth: 520, idealWidth: 560, minHeight: 440, idealHeight: 520)
         .background(SettingsWindowRegistration())
         .onAppear {
             MainWindowController.shared.closePopover?()
@@ -143,7 +143,7 @@ struct AboutTab: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding()
+        .formStyle(.grouped)
     }
 }
 

@@ -347,3 +347,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Moved touched static labels into string resources; complete translation/runtime-copy extraction remains outstanding.
 - Validation: final Android `:app:assembleDebug` and `git diff --check` passed. No tests were added or run; Mac was unchanged. Device/emulator appearance, system bars, API 26/current versions, large fonts, landscape, TalkBack traversal/focus, and light/dark QR scanning remain acceptance checks.
 - Updated TODO and `docs/ACCESSIBILITY.md`. Item 19 remains partial; remaining app-wide focus, motion, contrast, sizing, localization, and rendered acceptance work is next.
+
+## 2026-10-06 — Keep pairing actions reachable and respect reduced motion
+
+- Commit subject: `fix: improve pairing layout focus and reduced motion`
+- Continued item 19 with bounded flexible pairing-sheet dimensions, scrollable content, and a separate Pair/Cancel footer. Camera/error/help content can grow without pushing the actions outside the visible sheet. Existing submit/cancel shortcuts and ownership remain.
+- Restored code-field focus after scanner stop/completion/start failure and pairing errors, with current error guidance in the field’s accessibility hint. Background/dismissed scanner transitions do not request focus.
+- Conversation details now respect Reduce Motion by disabling their explicit spring/slide transition. The toggle exposes contact and expansion state, and long details content scrolls vertically. Settings uses minimum/ideal sizing rather than a fixed window size; About adopts the shared grouped form style.
+- Validation: final Mac `swift build` and `git diff --check` passed. No tests were added or run; Android was unchanged. Minimum-size pairing with QR/errors, focus/keyboard traversal, VoiceOver hints, settings resizing, and reduced-motion behavior remain runtime acceptance checks.
+- Updated TODO and `docs/ACCESSIBILITY.md`. Item 19 remains partial; remaining compact-window layouts, keyboard/focus/contrast review, localization, and rendered assistive-technology acceptance are still outstanding.
