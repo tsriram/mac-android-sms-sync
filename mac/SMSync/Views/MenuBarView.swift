@@ -6,7 +6,7 @@ struct MenuBarView: View {
     @ObservedObject var viewModel: SyncViewModel
     @State private var manualIP = ""
     @State private var confirmClearCache = false
-    @State private var confirmUnpair = false
+    @State private var unpairTarget: SyncViewModel.PairedPhoneSummary?
     @State private var showLocalData = false
 
     var body: some View {
@@ -120,8 +120,8 @@ struct MenuBarView: View {
                 actionRow(title: "Manage Local Data…", symbol: "externaldrive") {
                     showLocalData = true
                 }
-                actionRow(title: "Unpair Phone…", symbol: "link.badge.minus", disabled: viewModel.pairedDeviceID == nil || viewModel.maintenanceBlocked || viewModel.isRevokingAccess || viewModel.isClearingHistory) {
-                    confirmUnpair = true
+                actionRow(title: "Unpair Phone…", symbol: "link.badge.minus", disabled: !viewModel.canUnpair) {
+                    unpairTarget = viewModel.pairedPhone
                 }
                 actionRow(title: viewModel.isClearingHistory ? "Clearing history…" : "Clear Local Data…", symbol: "trash", disabled: !viewModel.canManageLocalData) {
                     confirmClearCache = true
@@ -135,13 +135,7 @@ struct MenuBarView: View {
         .padding(14)
         .frame(width: 300)
         .sheet(isPresented: $showLocalData) { LocalDataView(viewModel: viewModel) }
-        .confirmationDialog("Revoke this Mac’s access to your phone?", isPresented: $confirmUnpair) {
-            Button("Unpair and Keep Local Data") { viewModel.unpair() }
-            Button("Unpair and Delete This Phone’s Data", role: .destructive) { viewModel.unpair(deleteLocalData: true) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your phone must be online to revoke access. Choose whether to keep its local messages and contact names. Other phones and legacy archives are kept. Recovery copies may contain older data; Clear Local Data removes those too.")
-        }
+        .unpairConfirmation(viewModel: viewModel, target: $unpairTarget)
         .alert("Clear Local Data?", isPresented: $confirmClearCache) {
             Button("Clear Data", role: .destructive) {
                 viewModel.clearLocalHistory()

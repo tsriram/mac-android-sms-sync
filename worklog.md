@@ -308,3 +308,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Bare executables show unavailable guidance. No helper or LaunchAgent was added, and no duplicate registration preference is stored. Login uses existing app startup, including persistent sync pause; disabling login registration does not quit or pause the running app.
 - Validation: consulted the installed Apple SDK SMAppService header; final Mac `swift build` and `git diff --check` passed. Initial build planning reported existing unhandled plist/entitlements warnings. No tests were added or run, and no login item was registered or removed. Signed-app registration/approval, actual login, external revocation, moved apps, and rapid-toggle/window lifecycle acceptance remain pending.
 - Updated TODO and `docs/MAC_SETTINGS.md`. Item 18 remains partial; paired-device/settings management and notification/privacy controls are next. Android was unchanged.
+
+## 2026-10-06 — Manage paired devices and saved data from Settings
+
+- Commit subject: `feat: add paired-device management to Mac settings`
+- Continued item 18 with a Devices tab distinguishing the single active pairing from previously paired phones’ saved history. Shows the saved phone name, full selectable certificate identity, and last-known routing address without exposing the credential. Unpaired installations can open existing setup.
+- Settings and the menu now share an unpair confirmation that captures/names the displayed phone identity. The coordinator checks that identity before acting and refuses stale replacement-phone confirmations. Pairing/maintenance disable unpair controls, and missing endpoint information now produces reconnect guidance.
+- Reused existing keep-data/delete-phone-data unpair choices and journaled remote-revoke/local-delete/Keychain-removal sequencing. Settings exposes the existing per-phone data manager and confirmed all-data clearing, preserving existing archive/recovery-copy disclosures and failure recovery. No separate deletion or automatic pairing-replacement mechanism was introduced.
+- Validation: Mac `swift build` and `git diff --check` passed. Initial build planning reported existing unhandled plist/entitlements warnings. No tests were added or run. Paired/unpaired views, stale confirmations, offline/changed-address revocation, keep/delete choices, storage failures, interruption/relaunch, keyboard, and VoiceOver checks remain pending.
+- Updated TODO and `docs/MAC_SETTINGS.md`. Item 18 remains partial; notification/privacy controls are next. Android was unchanged.

@@ -12,6 +12,9 @@ struct SettingsView: View {
             ConnectionSettingsTab(viewModel: viewModel)
                 .tabItem { Label("Connection", systemImage: "wifi") }
 
+            DeviceSettingsTab(viewModel: viewModel)
+                .tabItem { Label("Devices", systemImage: "iphone") }
+
             SyncSettingsTab(viewModel: viewModel)
                 .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
 

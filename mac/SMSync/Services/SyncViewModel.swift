@@ -101,6 +101,20 @@ class SyncViewModel: ObservableObject {
     private let webSocketManager = WebSocketManager()
     private let pairingManager = PairingManager()
     var pairedDeviceID: String? { pairingManager.fingerprint }
+    struct PairedPhoneSummary: Identifiable {
+        let id: String
+        let name: String
+        let lastKnownHost: String?
+        let port: Int
+    }
+    var pairedPhone: PairedPhoneSummary? {
+        guard let identity = pairingManager.fingerprint else { return nil }
+        return PairedPhoneSummary(id: identity, name: pairingManager.pairedDeviceName ?? "Paired phone",
+            lastKnownHost: pairingManager.lastKnownHost, port: pairingManager.lastKnownPort)
+    }
+    var canUnpair: Bool {
+        pairedDeviceID != nil && !maintenanceBlocked && !isRevokingAccess && !isClearingHistory && !showPairingSheet
+    }
     private let database = SMSDatabase.shared
     private var cancellables = Set<AnyCancellable>()
 
@@ -823,10 +837,16 @@ class SyncViewModel: ObservableObject {
         pairingError = "This Mac is no longer authorized. Show a new pairing code on your phone."
     }
 
-    func unpair(deleteLocalData: Bool = false) {
-        guard !maintenanceBlocked, !isRevokingAccess, !isClearingHistory else { return }
-        guard let credential = pairingManager.credential,
-              let host = currentDevice?.hostName ?? pairingManager.lastKnownHost else { return }
+    func unpair(expectedDeviceID: String, deleteLocalData: Bool = false) {
+        guard pairedDeviceID == expectedDeviceID else {
+            maintenanceNotice = "The paired phone changed. Nothing was unpaired. Review the current phone and try again."
+            return
+        }
+        guard canUnpair, let credential = pairingManager.credential else { return }
+        guard let host = currentDevice?.hostName ?? pairingManager.lastKnownHost else {
+            maintenanceNotice = "The phone’s address is unavailable. Reconnect to the paired phone, then try unpairing again."
+            return
+        }
         beginMaintenance(LocalDataRequest(deviceID: credential.fingerprint, unpair: true,
             deleteLocal: deleteLocalData, host: host, port: currentDevice?.port ?? pairingManager.lastKnownPort,
             phase: .revoke))

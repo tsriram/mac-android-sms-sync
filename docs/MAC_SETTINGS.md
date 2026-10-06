@@ -58,10 +58,35 @@ The implementation was checked against the installed Apple SDK’s SMAppService.
 No login item was registered or removed during implementation/build validation.
 Signed bundle and real login acceptance remain release gates.
 
+## Devices and saved history
+
+Devices settings distinguishes the single active pairing from history retained
+for previously paired phones. It shows the saved pairing name, full selectable
+certificate identity, and last-known address/port, without exposing credentials.
+The address is routing information and is not a claim that the phone is online.
+An unpaired installation offers Set Up Phone through the existing reader workflow.
+
+Settings and the menu share one unpair confirmation. It captures the displayed
+phone’s identity and names it in the confirmation; the coordinator rechecks that
+identity before starting. If another pairing replaced it while the dialog was
+open, nothing is unpaired and recovery text explains the change. Unpair actions
+are disabled during pairing or unfinished maintenance. Missing routing information
+produces reconnect guidance rather than a silent no-op.
+
+The existing durable unpair operation still revokes on the phone first, then
+optionally deletes local data, then removes Keychain pairing. Keep-data and
+phone-only-delete choices disclose archives/recovery-copy retention. The phone
+must be reachable; failed or interrupted operations use the same stored intent,
+retry, and changed-address recovery already shown by StorageStatusView.
+
+Manage Data by Phone opens the existing per-phone data manager. Clear All Local
+Data has its own destructive confirmation and uses the existing all-history flow,
+including migration recovery copies. Clearing keeps pairing and pauses sync.
+There is no second deletion implementation or implicit phone replacement action.
+
 ## Remaining item 18 work
 
-Paired-device/settings management and notification/privacy controls remain to be
-completed. These controls are not advertised as available.
+Notification/privacy controls remain to be completed.
 
 ## Acceptance pending
 
@@ -78,3 +103,10 @@ System Settings, repeated toggles, closing Settings during a change, actual logo
 login, and login while sync is paused. Verify no automatic registration on launch
 and that disabling registration leaves the current app running. None of these
 runtime checks have been executed for this change.
+
+Device-management acceptance includes paired/unpaired Settings, stale-dialog
+confirmation after replacement, shared menu/Settings actions, keep/delete choices,
+offline revocation, changed-address retry, missing endpoint guidance, Keychain/disk
+failure, interruption/relaunch, and closing Settings during maintenance. Confirm
+other phones’ history survives phone-only deletion and all-data clearing removes
+archives/recovery copies. These runtime checks remain pending.
