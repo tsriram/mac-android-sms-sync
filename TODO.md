@@ -33,7 +33,7 @@ Source: implementation review, 2026-10-03. Work through these items in order, on
 
 ## P2 — Release infrastructure
 
-- [ ] 21. Release packaging and updates. Optimized builds, supported Mac architectures/OS versions, app assets, Developer ID signing, hardened runtime, notarization, installer/update path, Android signing, and reproducible builds. Signing identities and store accounts are external dependencies.
+- [ ] 21. Release packaging and updates. First slice implemented: Mac packaging supports separate local debug and optimized universal arm64/x86_64 bundles targeting macOS 13, staged replacement, plist/architecture/signature checks, and explicit ad-hoc-only labeling. Both packaging modes build successfully. Remaining: runtime OS/architecture acceptance, app assets, Developer ID signing, hardened runtime, notarization, installer/update path, Android signing/optimization, versioning, and reproducible builds. Signing identities and store accounts are external dependencies. See `docs/RELEASE_PACKAGING.md`.
 - [ ] 22. Validation and support. Automated regression coverage/CI, private diagnostics, upgrade and recovery checks, privacy/data disclosures, support materials, dependency notices, and current documentation.
 
 ## Public release acceptance checks

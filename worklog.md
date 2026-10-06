@@ -383,3 +383,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Added `docs/MESSAGING_SCOPE.md` covering SMS/OTP behavior, local-only read acknowledgements, exclusions, delayed updates, and separately proposed future scope. Updated README scope/update/privacy wording and related onboarding/distribution copy. Marked prototype PLAN/STATUS documents as historical and superseded rather than treating their old feature ideas as release promises.
 - Validation: Mac `swift build`, Android `:app:assembleDebug`, and `git diff --check` passed. No tests were added or run. Rendered text wrapping and user comprehension remain release acceptance checks; no messaging capabilities changed.
 - Updated TODO to complete item 20 and record the user’s decision to defer translations. Next implementation item: release packaging and updates (21); item 19’s remaining UI/accessibility review is still open.
+
+## 2026-10-06 — Package optimized universal Mac builds
+
+- Commit subject: `build: add optimized universal Mac app packaging`
+- Started item 21 with explicit debug/release modes in the Mac bundle script. Default debug retains `mac/build/SMSync.app`; release compiles arm64 and x86_64 against a macOS 13 deployment target, combines them with lipo, and writes `mac/build/release/SMSync.app`.
+- Resolves executable paths through SwiftPM instead of assuming `.build/debug`. Assembles in a temporary directory, checks plist syntax, release architectures, and the ad-hoc signature before replacing the previous artifact. Failed replacement attempts restore the previous bundle; failed restoration preserves its staging directory for recovery.
+- Excluded the manually packaged plist/entitlement files from SwiftPM source handling, removing its unhandled-resource warnings. Existing entitlements are retained; no public signing, launch, upload, or installation was performed.
+- Validation: both `bash mac/build-app.sh release` and `bash mac/build-app.sh debug` completed, including their packaging checks; `git diff --check` passed. The first release packaging attempt caught an incorrect lipo argument order, corrected before the successful rerun. No tests were added or run. Intel/macOS 13 runtime acceptance and clean-install behavior remain pending.
+- Updated TODO/README and added `docs/RELEASE_PACKAGING.md`. Item 21 remains partial: assets, trusted signing/hardened runtime/notarization, installer/updates, Android release work, versioning, and reproducibility remain. The generated bundles are explicitly for local use.

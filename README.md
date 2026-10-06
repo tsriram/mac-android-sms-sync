@@ -81,6 +81,13 @@ See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the
 5. Click the icon → "Pair Device"
 6. Tap "Show Pairing Code" in the Android app, then enter the complete code in the Mac app. The code verifies the phone’s identity and expires after two minutes.
 
+### Packaged Mac builds
+
+Run `bash mac/build-app.sh` for a local debug app, or `bash mac/build-app.sh release`
+for an optimized Apple Silicon + Intel app. Both use ad-hoc signing and are for local
+use. Public signing, notarization, installation, and updates remain pending; see
+[release packaging](docs/RELEASE_PACKAGING.md).
+
 ## Usage
 
 - **Menu bar icon**: Quick access to connection status and recent messages
