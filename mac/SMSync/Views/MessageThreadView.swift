@@ -447,7 +447,7 @@ struct MessageGroupView: View {
 
             Text(group.date, style: .time)
                 .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 6)
                 .padding(.bottom, 4)
         }
@@ -517,7 +517,7 @@ struct MessageBubbleRow: View {
                 .textSelection(.enabled)
                 .tint(isOutgoing ? .white : .accentColor)
                 .contextMenu { messageActions }
-                .font(.system(size: 13))
+                .font(.body)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(
@@ -534,6 +534,8 @@ struct MessageBubbleRow: View {
                 if let otp { CopyOTPButton(otp: otp) }
                 Menu { messageActions } label: {
                     Image(systemName: "ellipsis.circle")
+                        .frame(minWidth: 28, minHeight: 28)
+                        .contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
@@ -606,36 +608,13 @@ struct CopyOTPButton: View {
             copyFailed = !copied
             copyRevision += 1
         } label: {
-            HStack(spacing: 3) {
-                Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                    .font(.system(size: 9, weight: .bold))
-                Text(copied ? "Copied" : copyFailed ? "Try Again" : "Copy OTP")
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .frame(width: 76)
-            .padding(.vertical, 4)
-            .background(
-                LinearGradient(
-                    colors: copied
-                        ? [Color(red: 0.32, green: 0.75, blue: 0.38),
-                           Color(red: 0.22, green: 0.62, blue: 0.32)]
-                        : [Color(red: 0.33, green: 0.52, blue: 0.95),
-                           Color(red: 0.22, green: 0.38, blue: 0.85)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                ),
-                in: Capsule()
-            )
-            .shadow(color: Color.black.opacity(0.18), radius: 2, x: 0, y: 1)
-            .overlay(
-                Capsule()
-                    .strokeBorder(Color.white.opacity(0.35), lineWidth: 0.5)
-            )
-            .frame(height: 20)
+            Label(copied ? "Copied" : copyFailed ? "Try Again" : "Copy OTP",
+                  systemImage: copied ? "checkmark" : "doc.on.doc")
+                .font(.callout)
+                .frame(minHeight: 28)
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(Color.white)
-        .animation(.easeInOut(duration: 0.15), value: copied)
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
         .help(copyFailed ? "Could not copy the code. Try again." : "Copy verification code")
         .accessibilityLabel("Copy verification code")
         .accessibilityValue(copied ? "Copied" : copyFailed ? "Copy failed. Try again." : "")

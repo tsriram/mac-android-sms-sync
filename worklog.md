@@ -327,3 +327,13 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - One owned delivery task coalesces bursts and replaces one app-owned notification. Authorization, preference/revision, cancellation, and foreground checks precede submission. Activation, pause/disconnect, disable, and explicit clearing invalidate queued work and clear alerts; late submissions receive cleanup. OS-accepted alerts cannot be retroactively prevented. Message history is unchanged.
 - Validation: consulted the installed UserNotifications SDK header; final Mac `swift build` and `git diff --check` passed. Initial planning reported existing plist/entitlements warnings. No tests were added or run, no notification permission was requested, and no notification was sent. Permission/Focus/sound, import suppression, delivery deduplication, cancellation races, clock skew, alert activation, and payload inspection remain runtime acceptance checks.
 - Updated TODO and `docs/MAC_SETTINGS.md`. Item 18 implementation is complete but remains unchecked pending acceptance. Next implementation item: accessibility and visual consistency (item 19). Android was unchanged.
+
+## 2026-10-06 — Improve Mac reader accessibility and date presentation
+
+- Commit subject: `fix: improve reader accessibility and localized dates`
+- Started item 19 with explicit textual unread counts and conversation accessibility summaries covering contact, unread state, full date/time, and latest preview. Retained native List selection and hid redundant decorative avatars.
+- Labeled the conversation filter and clear action, enlarged the clear/action-menu hit areas, explained full-history search separately, bounded filter input, and added a no-match state with Clear Filter recovery.
+- Replaced static 12-hour/day-month sidebar formatters with locale/calendar/timezone-aware formatting, including full spoken dates. A minute timeline refreshes day classification without resetting list identity or selection.
+- Adopted semantic fonts in reader text, stronger timestamp styling, and a native bordered Copy OTP button with flexible width and larger minimum height. Removed the tiny fixed gradient capsule and its explicit feedback animation while preserving clipboard result and task ownership behavior.
+- Validation: final Mac `swift build` and `git diff --check` passed. No tests were added or run. VoiceOver/keyboard selection, focus, hit targets, increased text/contrast, light/dark layout, locale/calendar/timezone changes, and midnight refresh remain acceptance checks.
+- Updated TODO and added `docs/ACCESSIBILITY.md`. Item 19 remains partial; Android dark mode/accessibility and remaining app-wide visual, keyboard, motion, and localization work remain. Android was unchanged.

@@ -1,17 +1,5 @@
 import SwiftUI
 
-private let sidebarTimeFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.dateFormat = "h:mm a"
-    return formatter
-}()
-
-private let sidebarDateFormatter: DateFormatter = {
-    let formatter = DateFormatter()
-    formatter.dateFormat = "d MMM"
-    return formatter
-}()
-
 struct ConversationListView: View {
     @Binding var selectedThreadHash: String?
     @ObservedObject var viewModel: SyncViewModel
@@ -25,13 +13,26 @@ struct ConversationListView: View {
 
             Divider()
 
-            List(selection: $selectedThreadHash) {
-                ForEach(filteredConversations) { conversation in
-                    ConversationRow(conversation: conversation)
-                        .tag(conversation.id)
+            TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                List(selection: $selectedThreadHash) {
+                    ForEach(filteredConversations) { conversation in
+                        ConversationRow(conversation: conversation, now: timeline.date)
+                            .tag(conversation.id)
+                    }
+                }
+                .listStyle(.plain)
+                .accessibilityLabel("Conversations")
+                .overlay {
+                    if !searchText.isEmpty && filteredConversations.isEmpty {
+                        VStack(spacing: 10) {
+                            Text("No conversations match").font(.headline)
+                            Text("Try another name, number, or latest-message text.")
+                                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                            Button("Clear Filter") { searchText = "" }
+                        }.padding()
+                    }
                 }
             }
-            .listStyle(.plain)
         }
     }
 
@@ -40,8 +41,10 @@ struct ConversationListView: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
 
-            TextField("Search conversations", text: $searchText)
+            TextField("Filter conversations", text: Binding(get: { searchText }, set: { searchText = String($0.prefix(256)) }))
                 .textFieldStyle(.plain)
+                .accessibilityLabel("Filter conversations")
+                .help("Filter by name, phone number, or latest message. Use Search Messages (Command-F) to search all saved messages.")
 
             if !searchText.isEmpty {
                 Button {
@@ -49,11 +52,15 @@ struct ConversationListView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
+                        .frame(minWidth: 28, minHeight: 28)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Clear conversation filter")
+                .help("Clear conversation filter")
             }
         }
-        .font(.system(size: 13))
+        .font(.body)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
@@ -82,6 +89,10 @@ struct ConversationListView: View {
 
 struct ConversationRow: View {
     let conversation: Conversation
+    let now: Date
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
     @ObservedObject private var contacts = ContactResolver.shared
 
     private var contactName: String {
@@ -93,13 +104,29 @@ struct ConversationRow: View {
         conversation.unreadCount > 0
     }
 
-    private var lastMessageTime: String {
-        let date = conversation.lastMessageDate
-        if Calendar.current.isDateInToday(date) {
-            return sidebarTimeFormatter.string(from: date)
+    private var lastMessageTime: String { formattedDate(full: false) }
+
+    private func formattedDate(full: Bool) -> String {
+        var localCalendar = calendar
+        localCalendar.timeZone = timeZone
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = localCalendar
+        formatter.timeZone = timeZone
+        if full || localCalendar.isDate(conversation.lastMessageDate, inSameDayAs: now) {
+            formatter.dateStyle = full ? .full : .none
+            formatter.timeStyle = .short
         } else {
-            return sidebarDateFormatter.string(from: date)
+            formatter.dateStyle = .short
+            formatter.timeStyle = .none
         }
+        return formatter.string(from: conversation.lastMessageDate)
+    }
+
+    private var accessibleSummary: String {
+        let unread = hasUnread ? "\(conversation.unreadCount.formatted()) unread." : "No unread messages."
+        let date = formattedDate(full: true)
+        return "\(unread) Latest message: \(date). \(conversation.preview)"
     }
 
     var body: some View {
@@ -109,31 +136,39 @@ struct ConversationRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(contactName)
-                        .font(.system(size: 13, weight: hasUnread ? .semibold : .medium))
+                        .font(.body.weight(hasUnread ? .semibold : .medium))
                         .lineLimit(1)
 
                     Spacer(minLength: 8)
 
                     Text(lastMessageTime)
-                        .font(.system(size: 11))
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
                 HStack(spacing: 4) {
                     Text(conversation.preview)
-                        .font(.system(size: 12))
+                        .font(.callout)
                         .foregroundStyle(hasUnread ? .primary : .secondary)
                         .lineLimit(1)
 
                     if hasUnread {
                         Spacer(minLength: 8)
-                        Circle()
-                            .fill(.blue)
-                            .frame(width: 9, height: 9)
+                        Text("\(conversation.unreadCount.formatted()) unread")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.accentColor.opacity(0.15), in: Capsule())
+                            .fixedSize()
                     }
                 }
             }
         }
         .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(contactName)
+        .accessibilityValue(accessibleSummary)
+        .accessibilityHint("Select to read this conversation")
     }
 }
