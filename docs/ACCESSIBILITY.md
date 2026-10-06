@@ -136,3 +136,22 @@ Acceptance pending: locale/timezone and 12/24-hour changes, retained pairing not
 after recreation, old/future request timestamps, long translated text, and TalkBack
 reading of the date and recovery messages. No translations or runtime accessibility
 validation are claimed by this change.
+
+## Saved-message search polish
+
+Search now uses native List selection with a selected first result, an explicit
+Open Message default action (Return), double-click opening, and an Open Message
+accessibility action on each result. Escape still closes the sheet. A labeled clear
+button restores input focus. Distinct initial, searching, no-match, storage-error,
+and retry states share a centered hierarchy. Pagination is hidden before searching
+and after an empty first page, with a compact two-row footer when space is limited.
+
+Whitespace edits that leave the trimmed query unchanged retain results instead of
+clearing them without starting a new search. New query/page/revision loads clear
+selection; opening is gated during loading and storage unavailability. Existing
+bounded results, debounce, cancellation, and conversation navigation are retained.
+
+Acceptance pending: arrow-key List navigation, Return/double-click opening, VoiceOver
+selection/actions, clear-field focus, long queries/results, compact footer layout,
+light/dark appearance, and background history updates. Only compilation and source
+review were performed; rendered UX remains unverified.

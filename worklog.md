@@ -392,3 +392,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Excluded the manually packaged plist/entitlement files from SwiftPM source handling, removing its unhandled-resource warnings. Existing entitlements are retained; no public signing, launch, upload, or installation was performed.
 - Validation: both `bash mac/build-app.sh release` and `bash mac/build-app.sh debug` completed, including their packaging checks; `git diff --check` passed. The first release packaging attempt caught an incorrect lipo argument order, corrected before the successful rerun. No tests were added or run. Intel/macOS 13 runtime acceptance and clean-install behavior remain pending.
 - Updated TODO/README and added `docs/RELEASE_PACKAGING.md`. Item 21 remains partial: assets, trusted signing/hardened runtime/notarization, installer/updates, Android release work, versioning, and reproducibility remain. The generated bundles are explicitly for local use.
+
+## 2026-10-06 — Polish saved-message search interactions and states
+
+- Commit subject: `fix: polish saved-message search UX`
+- Returned to UI/UX polish at the user’s request. Search results now use native List selection, select the first returned result, and expose an explicit Open Message default action, double-click opening, and a named accessibility action. Opening retains the existing conversation-availability guard.
+- Added a labeled clear control with input-focus recovery, consistent centered initial/loading/no-match/error states, clearer offline/SMS-only guidance, and conditional pagination with a compact two-row fallback. The footer identifies counts as the current page rather than implying a total result count.
+- Fixed query editing that erased results for whitespace-only changes without changing the trimmed task key. Real query changes, page loads, and data revisions reset selection/results; loading and storage availability gate opening.
+- Validation: final Mac `swift build` and `git diff --check` passed. No tests were added or run; Android was unchanged. Keyboard List navigation/Return, double-click, VoiceOver, compact sizing, appearance, and background refresh acceptance remain pending.
+- Updated TODO and `docs/ACCESSIBILITY.md`. Item 19 remains partial, and release-packaging work remains available to resume after UI polish.
