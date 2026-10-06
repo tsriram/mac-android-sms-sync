@@ -67,6 +67,10 @@ struct MenuBarView: View {
                     viewModel.syncNow()
                 }
 
+                if viewModel.canPause {
+                    actionRow(title: "Pause Sync", symbol: "pause.circle") { viewModel.pauseSync() }
+                }
+
                 DisclosureGroup(isExpanded: $showManualConnect) {
                     VStack(spacing: 8) {
                         HStack(spacing: 8) {
@@ -104,6 +108,11 @@ struct MenuBarView: View {
                 actionRow(title: "Open Full Window", symbol: "macwindow") {
                     openMainWindow()
                 }
+                AppSettingsButton()
+                    .buttonStyle(.plain)
+                    .font(.system(size: 13))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 4)
                 actionRow(title: "Set Up Phone…", symbol: "iphone") {
                     viewModel.beginSetup()
                     openMainWindow()

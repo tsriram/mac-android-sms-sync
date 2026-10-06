@@ -49,6 +49,7 @@ struct MainWindowView: View {
             }
         }
         .toolbar {
+            AppSettingsButton()
             Button { showSearch = true } label: { Label("Search Messages", systemImage: "magnifyingglass") }
                 .keyboardShortcut("f", modifiers: .command)
                 .disabled(!database.isReady || viewModel.showPairingSheet)

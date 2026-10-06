@@ -645,6 +645,13 @@ class SyncViewModel: ObservableObject {
         stopReconnectPoll()
     }
 
+    /// Explicit user pause persists; internal disconnects and Quit do not change this preference.
+    func pauseSync() {
+        guard canPause else { return }
+        UserDefaults.standard.set(true, forKey: "onboarding.paused")
+        disconnect()
+    }
+
     func disconnect() {
         wantsConnection = false
         disconnectSyncWork()

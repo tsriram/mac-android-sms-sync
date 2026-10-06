@@ -15,6 +15,9 @@ struct SMSyncApp: App {
                     .keyboardShortcut("n", modifiers: .command)
             }
         }
+        Settings {
+            SettingsView(viewModel: SyncViewModel.shared)
+        }
     }
 }
 
