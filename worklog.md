@@ -337,3 +337,13 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Adopted semantic fonts in reader text, stronger timestamp styling, and a native bordered Copy OTP button with flexible width and larger minimum height. Removed the tiny fixed gradient capsule and its explicit feedback animation while preserving clipboard result and task ownership behavior.
 - Validation: final Mac `swift build` and `git diff --check` passed. No tests were added or run. VoiceOver/keyboard selection, focus, hit targets, increased text/contrast, light/dark layout, locale/calendar/timezone changes, and midnight refresh remain acceptance checks.
 - Updated TODO and added `docs/ACCESSIBILITY.md`. Item 19 remains partial; Android dark mode/accessibility and remaining app-wide visual, keyboard, motion, and localization work remain. Android was unchanged.
+
+## 2026-10-06 — Support Android dark mode and accessible setup layouts
+
+- Commit subject: `feat: add Android dark mode and accessible layouts`
+- Continued item 19 with a system-following Material DayNight theme, matching page/card/text/control/status palettes, and theme-aware system-bar icons. Retained a dark header with opaque white text and the QR image’s white background. The in-content header replaces the redundant native action bar.
+- Replaced narrow three-column stats with full-width stacked label/value groups and locale-aware full integer counts. Added descriptive unavailable values, larger small labels, stronger secondary text, 48dp minimum wrapping button controls, and removed the redundant Mac-link label to free connection-status width.
+- Added compatibility-backed heading and grouped-stat semantics, label/value associations, and expanded/collapsed state for optional permissions. Decorative logo/status-dot elements are hidden from TalkBack; status text remains. Runtime status colors now use palette resources. No continuously repeating accessibility live region was introduced.
+- Moved touched static labels into string resources; complete translation/runtime-copy extraction remains outstanding.
+- Validation: final Android `:app:assembleDebug` and `git diff --check` passed. No tests were added or run; Mac was unchanged. Device/emulator appearance, system bars, API 26/current versions, large fonts, landscape, TalkBack traversal/focus, and light/dark QR scanning remain acceptance checks.
+- Updated TODO and `docs/ACCESSIBILITY.md`. Item 19 remains partial; remaining app-wide focus, motion, contrast, sizing, localization, and rendered acceptance work is next.

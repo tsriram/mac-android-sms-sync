@@ -58,4 +58,15 @@
     <string name="pairing_code_hint">On your Mac, choose Scan QR Code and hold this screen in front of the camera. You can also enter the complete code. Keep this code private.</string>
     <string name="pairing_expired_hint">Generate a new code to continue. Existing paired Macs keep their access.</string>
     <string name="pairing_qr_description">Pairing QR code. On your Mac, choose Scan QR Code and hold this screen in front of the camera. The selectable code below is an alternative.</string>
+    <string name="pairing_heading">Pairing code — scan on Mac</string>
+    <string name="stats_heading">Saved on this phone</string>
+    <string name="status_initial">Sync status</string>
+    <string name="messages_label">Messages</string>
+    <string name="numbers_label">Contact phone numbers</string>
+    <string name="last_request_label">Last Mac data request</string>
+    <string name="last_request_never">Never</string>
+    <string name="count_unknown">Unavailable</string>
+    <string name="remove_paired_macs">Remove All Paired Macs</string>
+    <string name="access_expanded">Expanded</string>
+    <string name="access_collapsed">Collapsed</string>
 </resources>

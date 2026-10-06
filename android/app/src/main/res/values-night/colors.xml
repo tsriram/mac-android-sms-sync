@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_blue">#90CAF9</color>
+    <color name="brand_blue_light">#90CAF9</color>
+    <color name="on_brand">#102A43</color>
+    <color name="status_green">#81C784</color>
+    <color name="status_amber">#FFD180</color>
+    <color name="status_red">#EF9A9A</color>
+    <color name="status_gray">#B0BEC5</color>
+    <color name="card_bg">#202124</color>
+    <color name="page_bg">#121315</color>
+    <color name="text_primary">#F1F3F4</color>
+    <color name="text_secondary">#BDC1C6</color>
+    <color name="divider">#5F6368</color>
+</resources>

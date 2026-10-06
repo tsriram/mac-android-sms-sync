@@ -25,7 +25,7 @@
             <ImageView
                 android:layout_width="44dp"
                 android:layout_height="44dp"
-                android:contentDescription="SMSync logo"
+                android:importantForAccessibility="no"
                 android:src="@drawable/ic_stat_smsync"
                 app:tint="@android:color/white" />
 
@@ -49,7 +49,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/setup_subtitle"
-                    android:textColor="#B3FFFFFF"
+                    android:textColor="@android:color/white"
                     android:textSize="13sp" />
             </LinearLayout>
         </LinearLayout>
@@ -106,6 +106,9 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
                     <com.google.android.material.button.MaterialButton
+                        android:minHeight="48dp"
+                        android:singleLine="false"
+                        android:textAllCaps="false"
                         android:id="@+id/btn_grant_sms"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -113,6 +116,9 @@
                         android:text="@string/grant_sms_permission" />
                 </LinearLayout>
                 <Button
+                    android:minHeight="48dp"
+                    android:singleLine="false"
+                    android:textAllCaps="false"
                     android:id="@+id/btn_optional_access"
                     style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                     android:layout_width="match_parent"
@@ -134,12 +140,18 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="14sp" />
                     <Button
+                        android:minHeight="48dp"
+                        android:singleLine="false"
+                        android:textAllCaps="false"
                         android:id="@+id/btn_contacts_access"
                         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/allow_contacts" />
                     <Button
+                        android:minHeight="48dp"
+                        android:singleLine="false"
+                        android:textAllCaps="false"
                         android:id="@+id/btn_contact_region"
                         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                         android:layout_width="match_parent"
@@ -161,6 +173,9 @@
                         android:textColor="@color/text_secondary"
                         android:textSize="14sp" />
                     <Button
+                        android:minHeight="48dp"
+                        android:singleLine="false"
+                        android:textAllCaps="false"
                         android:id="@+id/btn_notifications_access"
                         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                         android:layout_width="match_parent"
@@ -170,12 +185,18 @@
                 </LinearLayout>
                 <!-- Actions -->
                 <Button
+                    android:minHeight="48dp"
+                    android:singleLine="false"
+                    android:textAllCaps="false"
                     android:id="@+id/btn_sync"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="16dp"
                     android:text="@string/start_sync" />
                 <Button
+                    android:minHeight="48dp"
+                    android:singleLine="false"
+                    android:textAllCaps="false"
                     android:id="@+id/btn_pair_pin"
                     style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                     android:layout_width="match_parent"
@@ -208,9 +229,11 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="PAIRING CODE — SCAN ON MAC"
+                    android:id="@+id/pairing_heading"
+                    android:text="@string/pairing_heading"
+                    android:accessibilityHeading="true"
                     android:textColor="@color/text_secondary"
-                    android:textSize="11sp"
+                    android:textSize="14sp"
                     android:letterSpacing="0.10" />
 
                 <ImageView
@@ -242,7 +265,7 @@
                     android:gravity="center"
                     android:text="@string/pairing_checking"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    android:textSize="14sp" />
 
                 <TextView
                     android:id="@+id/tv_pin_hint"
@@ -250,10 +273,13 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:gravity="center"
-                    android:text="Open SMSync on your Mac and enter this code to pair."
+                    android:text="@string/pairing_code_hint"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp" />
+                    android:textSize="14sp" />
                 <Button
+                    android:minHeight="48dp"
+                    android:singleLine="false"
+                    android:textAllCaps="false"
                     android:id="@+id/btn_regenerate_code"
                     style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                     android:layout_width="match_parent"
@@ -286,6 +312,7 @@
 
                     <View
                         android:id="@+id/status_dot"
+                        android:importantForAccessibility="no"
                         android:layout_width="12dp"
                         android:layout_height="12dp"
                         android:background="@drawable/bg_status_dot" />
@@ -296,18 +323,13 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:layout_marginStart="12dp"
-                        android:text="Connecting…"
+                        android:text="@string/status_initial"
+                        android:accessibilityHeading="true"
                         android:textColor="@color/text_primary"
                         android:textSize="17sp"
                         android:textStyle="bold" />
 
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="MAC LINK"
-                        android:textColor="@color/text_secondary"
-                        android:textSize="10sp"
-                        android:letterSpacing="0.12" />
+
                 </LinearLayout>
 
                 <TextView
@@ -339,110 +361,94 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="SYNC STATS"
+                    android:id="@+id/stats_heading"
+                    android:text="@string/stats_heading"
+                    android:accessibilityHeading="true"
                     android:textColor="@color/text_secondary"
-                    android:textSize="11sp"
+                    android:textSize="14sp"
                     android:letterSpacing="0.12" />
 
                 <LinearLayout
+                    android:id="@+id/tv_sms_count_group"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:orientation="horizontal">
-
-                    <LinearLayout
-                        android:layout_width="0dp"
+                    android:layout_marginTop="16dp"
+                    android:orientation="vertical"
+                    android:screenReaderFocusable="true">
+                    <TextView
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center_horizontal"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/tv_sms_count"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="–"
-                            android:textColor="@color/brand_blue"
-                            android:textSize="28sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Messages"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="1dp"
-                        android:layout_height="match_parent"
-                        android:layout_marginHorizontal="12dp"
-                        android:background="@color/divider" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
+                        android:labelFor="@id/tv_sms_count"
+                        android:text="@string/messages_label"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="14sp" />
+                    <TextView
+                        android:id="@+id/tv_sms_count"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center_horizontal"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/tv_contact_count"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="–"
-                            android:textColor="@color/brand_blue_light"
-                            android:textSize="28sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Phone numbers"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
-                    </LinearLayout>
-
-                    <View
-                        android:layout_width="1dp"
-                        android:layout_height="match_parent"
-                        android:layout_marginHorizontal="12dp"
-                        android:background="@color/divider" />
-
-                    <LinearLayout
-                        android:layout_width="0dp"
+                        android:text="@string/count_unknown"
+                        android:textColor="@color/text_primary"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+                <LinearLayout
+                    android:id="@+id/tv_contact_count_group"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:orientation="vertical"
+                    android:screenReaderFocusable="true">
+                    <TextView
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:gravity="center_horizontal"
-                        android:orientation="vertical">
-
-                        <TextView
-                            android:id="@+id/tv_last_sync"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Never"
-                            android:textColor="@color/text_primary"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
-
-                        <TextView
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:text="Last request"
-                            android:textColor="@color/text_secondary"
-                            android:textSize="12sp" />
-                    </LinearLayout>
+                        android:labelFor="@id/tv_contact_count"
+                        android:text="@string/numbers_label"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="14sp" />
+                    <TextView
+                        android:id="@+id/tv_contact_count"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/count_unknown"
+                        android:textColor="@color/text_primary"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+                <LinearLayout
+                    android:id="@+id/tv_last_sync_group"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:orientation="vertical"
+                    android:screenReaderFocusable="true">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:labelFor="@id/tv_last_sync"
+                        android:text="@string/last_request_label"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="14sp" />
+                    <TextView
+                        android:id="@+id/tv_last_sync"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/last_request_never"
+                        android:textColor="@color/text_primary"
+                        android:textSize="22sp"
+                        android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <Button
+            android:minHeight="48dp"
+            android:singleLine="false"
+            android:textAllCaps="false"
             android:id="@+id/btn_revoke_devices"
             style="@style/Widget.MaterialComponents.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="Remove All Paired Macs" />
+            android:text="@string/remove_paired_macs" />
 
         <TextView
             android:id="@+id/tv_footer"
@@ -452,6 +458,6 @@
             android:gravity="center"
             android:text="@string/background_sync_note"
             android:textColor="@color/text_secondary"
-            android:textSize="12sp" />
+            android:textSize="14sp" />
     </LinearLayout>
 </ScrollView>

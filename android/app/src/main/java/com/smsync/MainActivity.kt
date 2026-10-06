@@ -10,7 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -87,6 +86,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        for (id in listOf(R.id.tv_setup_step, R.id.pairing_heading, R.id.stats_heading, R.id.tv_connection_state)) {
+            androidx.core.view.ViewCompat.setAccessibilityHeading(findViewById(id), true)
+        }
+        for (id in listOf(R.id.tv_sms_count_group, R.id.tv_contact_count_group, R.id.tv_last_sync_group)) {
+            androidx.core.view.ViewCompat.setScreenReaderFocusable(findViewById(id), true)
+        }
         optionalExpanded = savedInstanceState?.getBoolean("optionalExpanded") ?: false
         permissionRequestCode = savedInstanceState?.getInt("permissionRequestCode") ?: 0
 
@@ -149,8 +154,8 @@ class MainActivity : AppCompatActivity() {
         }
         work = androidx.lifecycle.ViewModelProvider(this)[ActivityWorkModel::class.java]
         work.counts.observe(this) { counts ->
-            tvSmsCount.text = counts.sms?.let { formatCount(it) } ?: "–"
-            tvContactCount.text = counts.contacts?.let { formatCount(it) } ?: "–"
+            tvSmsCount.text = counts.sms?.let { formatCount(it) } ?: getString(R.string.count_unknown)
+            tvContactCount.text = counts.contacts?.let { formatCount(it) } ?: getString(R.string.count_unknown)
         }
         work.security.observe(this) { state ->
             revoking = state.revoking
@@ -241,6 +246,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btn_optional_access).apply {
             visibility = if (smsAllowed) android.view.View.VISIBLE else android.view.View.GONE
             setText(if (optionalExpanded) R.string.optional_access_hide else R.string.optional_access_show)
+            androidx.core.view.ViewCompat.setStateDescription(this,
+                getString(if (optionalExpanded) R.string.access_expanded else R.string.access_collapsed))
         }
         findViewById<android.view.View>(R.id.optional_access).visibility =
             if (smsAllowed && optionalExpanded) android.view.View.VISIBLE else android.view.View.GONE
@@ -328,7 +335,7 @@ class MainActivity : AppCompatActivity() {
             permissionActions.visibility = android.view.View.VISIBLE
             tvConnectionState.text = "SMS permission required"
             tvServerStatus.text = getString(R.string.status_server_stopped)
-            setStatusDot(Color.rgb(0xC6, 0x28, 0x28))
+            setStatusDot(ContextCompat.getColor(this, R.color.status_red))
             return
         }
 
@@ -348,8 +355,8 @@ class MainActivity : AppCompatActivity() {
         }
         setStatusDot(
             when {
-                connected -> Color.rgb(0x2E, 0x7D, 0x32) // authenticated live connection
-                else -> Color.rgb(0x61, 0x61, 0x61)      // gray
+                connected -> ContextCompat.getColor(this, R.color.status_green) // authenticated live connection
+                else -> ContextCompat.getColor(this, R.color.status_gray)      // gray
             }
         )
 
@@ -363,7 +370,7 @@ class MainActivity : AppCompatActivity() {
         val lastRequest = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
             .getLong("last_data_request_at", 0L)
         tvLastSync.text = when {
-            lastRequest <= 0L -> "Never"
+            lastRequest <= 0L -> getString(R.string.last_request_never)
             else -> {
                 val diff = System.currentTimeMillis() - lastRequest
                 when {
@@ -377,15 +384,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun formatCount(count: Int): String {
-        return if (count >= 1_000_000) {
-            String.format("%.1fM", count / 1_000_000.0)
-        } else if (count >= 10_000) {
-            String.format("%.1fk", count / 1_000.0)
-        } else {
-            count.toString()
-        }
-    }
+    private fun formatCount(count: Int): String = java.text.NumberFormat.getIntegerInstance().format(count)
 
     private fun setStatusDot(color: Int) {
         statusDot.background.setTint(color)
