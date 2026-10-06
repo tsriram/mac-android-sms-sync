@@ -18,6 +18,9 @@ struct SettingsView: View {
             SyncSettingsTab(viewModel: viewModel)
                 .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
 
+            NotificationSettingsTab()
+                .tabItem { Label("Privacy", systemImage: "hand.raised") }
+
             AboutTab()
                 .tabItem { Label("About", systemImage: "info.circle") }
         }

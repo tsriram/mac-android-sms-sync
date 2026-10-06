@@ -84,9 +84,40 @@ Data has its own destructive confirmation and uses the existing all-history flow
 including migration recovery copies. Clearing keeps pairing and pauses sync.
 There is no second deletion implementation or implicit phone replacement action.
 
-## Remaining item 18 work
+## Notifications and privacy
 
-Notification/privacy controls remain to be completed.
+Privacy settings offers opt-in notifications and a separate sound toggle; both
+preferences default off. Permission is requested only by an explicit enable or
+Request Permission action. Startup and Settings appearance only read macOS status.
+Denied permission has System Settings guidance; bare executables cannot request
+permission or deliver alerts. System Settings opens through the installed app’s
+bundle identifier, with manual recovery instructions if opening fails.
+
+Notifications always use a generic title/body. They never contain contact names,
+phone numbers, SMS text, OTPs, message counts, phone identity, or routing metadata.
+There is no preview-content switch, badge, remote push registration, or copy-code
+action in Notification Center. Opening an alert shows the reader, not a particular
+sensitive message. macOS Focus and alert settings remain authoritative.
+
+The database returns a count only after committing newly inserted incoming unread
+rows. Existing rows and read-status changes do not alert. Eligibility starts after
+the first completed reconciliation in each connection generation and after enabling
+alerts in the current process. Older timestamps and timestamps more than a minute
+in the future are suppressed; phone/Mac clock skew can therefore suppress alerts.
+Recent preview inserts can alert after baseline establishment, but authoritative
+re-import of those rows cannot duplicate the alert. New connection generations
+silence their first pass; socket recovery within the same generation can alert for
+new eligible rows. This is a best-effort convenience, not an exactly-once inbox.
+
+One owned task coalesces eligible arrivals over two seconds and replaces a single
+SMSync notification. Delivery rechecks macOS authorization, preference, connection/
+preference revision, and foreground state. The app suppresses foreground banners.
+Opening the app, pausing/disconnecting, disabling notifications, or Clear SMSync
+Notifications invalidates queued work and clears the app-owned notification. Late
+OS submissions receive cleanup after completion; an alert already accepted or
+presented by macOS cannot be retroactively prevented. Saved history is unchanged.
+
+Item 18 implementation is complete; runtime acceptance remains pending.
 
 ## Acceptance pending
 
@@ -110,3 +141,11 @@ offline revocation, changed-address retry, missing endpoint guidance, Keychain/d
 failure, interruption/relaunch, and closing Settings during maintenance. Confirm
 other phones’ history survives phone-only deletion and all-data clearing removes
 archives/recovery copies. These runtime checks remain pending.
+
+Notification acceptance requires a bundled app: first enable, grant/deny and
+Settings recovery, sound off/on, active/background app, first import, preview/full
+sync deduplication, older backfill, clock skew, burst coalescing, pause/unpair/clear
+and disable during pending delivery, app relaunch, Focus, clicking/dismissing an
+alert, and failures from Notification Center. Inspect delivered payloads to confirm
+no message or identity data is present. No permission prompt or notification was
+triggered during this implementation; these runtime checks remain outstanding.

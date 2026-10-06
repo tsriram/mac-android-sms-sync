@@ -140,6 +140,7 @@ class SyncViewModel: ObservableObject {
     private var writeSession = SMSDatabase.SyncSession()
     private var retryWorkItem: DispatchWorkItem?
     private var connectionRevision = UUID()
+    private var notificationBaseline: Date?
     @Published var isPairingInProgress = false
     @Published private(set) var isRevokingAccess = false
     @Published private(set) var isClearingHistory = false
@@ -491,7 +492,11 @@ class SyncViewModel: ObservableObject {
                         let preview = try await syncClient.fetchRecentPreview()
                         try Task.checkCancellation()
                         guard connectionRevision == revision else { return }
-                        try await database.applySyncPage(preview, deviceID: identity, session: writer, previewOnly: true)
+                        let eligibility = MessageNotifications.shared.eligibility(since: notificationBaseline)
+                        let added = try await database.applySyncPage(preview, deviceID: identity, session: writer,
+                            previewOnly: true, notifyAfter: eligibility?.date)
+                        guard connectionRevision == revision else { throw CancellationError() }
+                        if let eligibility { MessageNotifications.shared.recordSaved(added, eligibility: eligibility) }
                     } catch is CancellationError { throw CancellationError() }
                     catch let error as SMSDatabase.StorageFailure { throw error }
                     catch SMSSyncClient.SyncError.unauthorized { throw SMSSyncClient.SyncError.unauthorized }
@@ -505,8 +510,11 @@ class SyncViewModel: ObservableObject {
                     let page = try await syncClient.fetchSyncPage(after: after, upper: upper)
                     try Task.checkCancellation()
                     guard connectionRevision == revision else { return }
-                    try await database.applySyncPage(page, deviceID: identity, session: writer)
+                    let eligibility = MessageNotifications.shared.eligibility(since: notificationBaseline)
+                    let added = try await database.applySyncPage(page, deviceID: identity, session: writer,
+                        notifyAfter: eligibility?.date)
                     guard connectionRevision == revision else { return }
+                    if let eligibility { MessageNotifications.shared.recordSaved(added, eligibility: eligibility) }
                     syncProgress += page.messages.count
                     if !page.hasMore { break }
                     after = page.next
@@ -521,6 +529,7 @@ class SyncViewModel: ObservableObject {
                 connectionState = webSocketManager.isConnected ? .connected : .polling
                 verifiedHistoryRevision = checkpoint == nil ? info.historyRevision : nil
                 lastFullPass = ProcessInfo.processInfo.systemUptime
+                if notificationBaseline == nil { notificationBaseline = Date() }
                 reconnectAttempt = 0
                 candidateIndex = 0
                 pairingManager.saveLastKnown(host: device.hostName, port: device.port)
@@ -639,6 +648,8 @@ class SyncViewModel: ObservableObject {
     }
 
     private func disconnectSyncWork() {
+        notificationBaseline = nil
+        MessageNotifications.shared.clearNotifications()
         pairingDraft = ""
         verifiedHistoryRevision = nil
         lastFullPass = nil

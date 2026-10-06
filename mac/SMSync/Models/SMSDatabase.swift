@@ -321,14 +321,16 @@ class SMSDatabase: ObservableObject {
     }
 
     /// The range, upserts, deletions, and cursor are committed together, or all rolled back.
-    func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession, previewOnly: Bool = false) async throws {
+    @discardableResult
+    func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession, previewOnly: Bool = false, notifyAfter: Date? = nil) async throws -> Int {
         guard PairingCode.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
         let context = try writer()
-        let affected: Set<String> = try await storageOperation(session: session) {
+        let result: (affected: Set<String>, newUnread: Int) = try await storageOperation(session: session) {
             try await context.perform {
                 do {
                     try session.withActive {}
                     var affected = Set<String>()
+                    var newUnread = 0
                     let stateRequest = SyncStateEntity.fetchRequest()
                     stateRequest.predicate = NSPredicate(format: "deviceID == %@", deviceID)
                     let state = try context.fetch(stateRequest).first ?? SyncStateEntity(entity: NSEntityDescription.entity(forEntityName: "SyncStateEntity", in: context)!, insertInto: context)
@@ -357,6 +359,10 @@ class SMSDatabase: ObservableObject {
                     for message in page.messages {
                         let row = byID[message.id] ?? SMSMessageEntity(entity: NSEntityDescription.entity(forEntityName: "SMSMessageEntity", in: context)!, insertInto: context)
                         let date = Date(timeIntervalSince1970: Double(message.date) / 1000.0)
+                        if row.isInserted, message.type == 1, !message.read,
+                           let notifyAfter, date >= notifyAfter, date <= Date().addingTimeInterval(60) {
+                            newUnread += 1
+                        }
                         let thread = deviceID + ":" + Self.computeThreadHash(addresses: [message.address])
                         guard row.isInserted || row.address != message.address || row.body != message.body ||
                               row.date != date || row.type != Int16(message.type) || row.read != message.read || row.threadHash != thread else { continue }
@@ -386,7 +392,7 @@ class SMSDatabase: ObservableObject {
                     }
                     try session.withActive { try context.save() }
                     context.reset()
-                    return affected
+                    return (affected, newUnread)
                 } catch {
                     context.rollback()
                     throw error
@@ -395,8 +401,9 @@ class SMSDatabase: ObservableObject {
         }
         savedDeviceIDs.insert(deviceID)
         container?.viewContext.refreshAllObjects()
-        refreshConversations(threads: affected)
+        refreshConversations(threads: result.affected)
         if !isReady { throw StorageFailure(message: storageError ?? "Local history is unavailable.") }
+        return result.newUnread
     }
 
     func syncSummary(deviceID: String) throws -> (count: Int, completedAt: Date?) {

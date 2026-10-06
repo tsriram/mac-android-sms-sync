@@ -29,6 +29,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        _ = MessageNotifications.shared
         setupMenuBar()
         MainWindowController.shared.appDidLaunch()
     }
