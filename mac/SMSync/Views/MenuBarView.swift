@@ -180,7 +180,7 @@ struct MenuBarView: View {
         if let name = viewModel.deviceName {
             return name
         }
-        return "Mac ↔ Android SMS sync"
+        return "Read Android SMS on Mac"
     }
 
     private var statusCard: some View {

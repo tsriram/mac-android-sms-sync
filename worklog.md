@@ -374,3 +374,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Replaced English relative-time abbreviations and month/day-only last-request dates with complete local date/time formatting that follows Android date and 12/24-hour preferences. Future timestamps no longer appear as “Just now”; the stored request instant is unchanged.
 - Validation: Android `:app:assembleDebug` and `git diff --check` passed. No tests were added or run; Mac was unchanged. Locale/timezone/clock changes, recreation, long text, and TalkBack acceptance remain pending.
 - Updated TODO and `docs/ACCESSIBILITY.md`. Item 19 remains partial; service/notification text extraction, translations, remaining app-wide accessibility work, and rendered acceptance remain outstanding.
+
+## 2026-10-06 — Clarify read-only SMS scope throughout the product
+
+- Commit subject: `fix: clarify read-only SMS messaging scope`
+- Completed item 20’s source/copy review against the SMS reader, Android manifest, and Mac reader controls. The implementation reads Android’s SMS provider and has no message composer/send action; MMS text as well as attachments and RCS are outside the supported scope.
+- Aligned Mac setup/About/empty-state wording and replaced the menu’s two-way-sync tagline. Conversation details now direct replies to the phone’s messaging app. Android keeps scope visible after permissions/setup transitions, with separate step-specific permission guidance.
+- Added `docs/MESSAGING_SCOPE.md` covering SMS/OTP behavior, local-only read acknowledgements, exclusions, delayed updates, and separately proposed future scope. Updated README scope/update/privacy wording and related onboarding/distribution copy. Marked prototype PLAN/STATUS documents as historical and superseded rather than treating their old feature ideas as release promises.
+- Validation: Mac `swift build`, Android `:app:assembleDebug`, and `git diff --check` passed. No tests were added or run. Rendered text wrapping and user comprehension remain release acceptance checks; no messaging capabilities changed.
+- Updated TODO to complete item 20 and record the user’s decision to defer translations. Next implementation item: release packaging and updates (21); item 19’s remaining UI/accessibility review is still open.

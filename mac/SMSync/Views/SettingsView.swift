@@ -135,7 +135,7 @@ struct AboutTab: View {
         Form {
             Section("About SMSync") {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development build")
-                Text("Read Android SMS and copy verification codes on your Mac over local Wi-Fi. Sending messages, MMS attachments, and RCS are not supported.")
+                Text("Read Android SMS and copy verification codes on your Mac over local Wi-Fi. Sending messages, MMS messages (including attachments), and RCS are not supported.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text("Messages sync directly from your paired phone and are saved on this Mac for offline reading. Links you open are handled by your browser; copied text is handled by the system clipboard.")

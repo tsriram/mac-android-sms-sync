@@ -1,7 +1,8 @@
 # Android-to-Mac SMS Sync — Progress Tracker
 
-> This file tracks the current state of the project across sessions.
-> Update it after each session to maintain continuity.
+> Historical prototype document (August 2026), retained for context. Its feature, protocol, security, and distribution claims are superseded by [TODO.md](TODO.md), [README.md](README.md), and the [current messaging scope](docs/MESSAGING_SCOPE.md). Future ideas below are not release commitments.
+
+> Current progress is tracked in TODO.md and worklog.md.
 
 ---
 
@@ -24,8 +25,8 @@
 | Pairing | 6-digit PIN | Simple, secure enough for local use |
 | Mac UI | Menu bar + full window | Quick access + full browsing |
 | Contact names | Resolve from Mac contacts | Better UX |
-| Sync scope | All historical + real-time new messages | Complete coverage |
-| Sending | Read-only (V1) | Simpler, can add later |
+| Sync scope | Read-only Android SMS | MMS and RCS excluded |
+| Sending | Unsupported | Any expansion requires a separate proposal |
 | Mac app | Native Swift/SwiftUI | Best macOS integration |
 | Android HTTP server | NanoHTTPD | Lightweight (~30KB) |
 | Android language | Kotlin | Modern, concise |

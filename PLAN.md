@@ -1,5 +1,7 @@
 # Android-to-Mac SMS Sync — Implementation Plan
 
+> Historical prototype document (August 2026), retained for context. Its feature, protocol, security, and distribution claims are superseded by [TODO.md](TODO.md), [README.md](README.md), and the [current messaging scope](docs/MESSAGING_SCOPE.md). Future ideas below are not release commitments.
+
 ## Overview
 
 A two-app system that syncs SMS messages from an Android phone to a native Mac app over local WiFi. The Android app is sideloaded (not on Play Store), giving full `READ_SMS` access. The Mac app is native Swift/SwiftUI with a menu bar + full window UI.

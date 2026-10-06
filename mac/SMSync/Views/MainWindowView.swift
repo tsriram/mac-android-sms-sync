@@ -77,7 +77,7 @@ struct EmptyConversationView: View {
         if !database.isReady { return "Your saved messages will appear when local history is ready." }
         if hasConversations { return "Select a conversation in the sidebar. Saved messages are readable even when your phone is offline." }
         if viewModel.isSyncInProgress { return "Messages will appear as they are saved. You can pause and resume without starting over." }
-        if viewModel.lastSyncDate != nil { return "No SMS messages are saved from the last completed sync. RCS chats and MMS attachments are not included." }
+        if viewModel.lastSyncDate != nil { return "No SMS messages are saved from the last completed sync. RCS chats and MMS messages (including attachments) are not included." }
         return "Set up your Android phone to read SMS here. If you have already paired, choose Sync Now when your phone is available." }
 
     var body: some View {

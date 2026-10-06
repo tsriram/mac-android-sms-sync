@@ -26,7 +26,8 @@
     <string name="setup_pair_step">3. Pair from your Mac</string>
     <string name="setup_starting_step">Starting sync…</string>
     <string name="setup_connected_step">Your Mac is connected</string>
-    <string name="setup_scope">Read SMS and verification codes on your Mac over an encrypted local connection. SMSync does not send messages or sync MMS attachments or RCS. Your usual messaging app keeps working.</string>
+    <string name="setup_scope">Read SMS and verification codes on your Mac over an encrypted local connection. SMSync does not send messages or sync MMS messages (including attachments) or RCS. Your usual messaging app keeps working.</string>
+    <string name="setup_sms_help">Allow SMS access below to read your phone’s SMS on your Mac.</string>
     <string name="setup_start_help">Connect this phone and your Mac to the same Wi-Fi, then tap Start sync. Contact names and status notifications are optional; you can set them up below or continue without them.</string>
     <string name="setup_pair_help">Open SMSync from the message icon in your Mac’s menu bar and choose this phone. Tap Show Pairing Code here, then enter the complete code on your Mac. If the phone is missing, use Connect manually with the address shown below.</string>
     <string name="setup_starting_help">Waiting for sync to start. The connection status below will show any Wi-Fi or startup problem.</string>

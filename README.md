@@ -1,6 +1,18 @@
 # SMSync — Android-to-Mac SMS Sync
 
-Sync SMS messages from your Android phone to your Mac over local WiFi.
+Read your Android phone’s SMS and copy verification codes on your Mac over local Wi-Fi.
+
+## Messaging scope
+
+SMSync is a read-only SMS companion. It copies SMS history available on your phone
+and reconciles later changes while connected. It does not send or reply to messages,
+sync MMS messages (including their text and attachments), or sync RCS chats.
+Continue using your phone’s messaging app to send messages.
+
+Verification-code copying works on recognized codes in saved SMS; it is not a
+separate source of codes from other apps. Mark Read on Mac affects only this Mac.
+Clearing saved history on the Mac does not delete messages from your phone.
+See [Messaging scope](docs/MESSAGING_SCOPE.md) for supported behavior and exclusions.
 
 ## How It Works
 
@@ -12,7 +24,7 @@ Sync SMS messages from your Android phone to your Mac over local WiFi.
 │ • READ_SMS       │  1. mDNS advertise (_smsync._tcp.)  │ • Bonjour discover│
 │ • HTTP server    │  2. Mac verifies phone + pairs          │ • CoreData store │
 │ • ContentObserver│  3. Batch sync all SMS              │ • Contact lookup  │
-│ • mDNS broadcast │  4. Push new SMS via WebSocket      │ • Menu bar + Win  │
+│ • mDNS broadcast │  4. Signal SMS changes via WebSocket      │ • Menu bar + Win  │
 └──────────────────┘                                     └──────────────────┘
 ```
 
@@ -74,13 +86,13 @@ See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the
 - **Menu bar icon**: Quick access to connection status and recent messages
 - **Full window**: Click "Open Full Window" for conversations sidebar + message threads
 - **Settings**: Manage paired devices, trigger manual sync
-- **Real-time**: While Android sync is enabled, new SMS are pushed when both devices are connected over the same Wi-Fi
+- **Updates**: While Android sync is enabled and both devices are connected, live change signals and periodic reconciliation keep the Mac’s SMS copy up to date. Delivery is not guaranteed to be immediate.
 
 ## Privacy
 
-- All data stays on your local network
-- No cloud services, no internet required
-- End-to-end: Android ↔ Mac direct connection
+- SMS sync uses a direct encrypted local connection; no cloud relay is used
+- Saved SMS and contact names are stored locally on the Mac
+- Opening message links uses your browser; copying text puts it on the system clipboard
 - No analytics, no tracking
 
 ## Connection security

@@ -5,7 +5,7 @@
 The first card leads through SMS access, starting sync, and pairing from the Mac.
 It explains read-only SMS/verification-code support, encrypted local transfer,
 background operation, and local-copy retention before requesting access. Sending,
-MMS attachments, and RCS are explicitly outside the scope.
+MMS messages (including attachments), and RCS are explicitly outside the scope.
 
 SMS is the required permission. Granting it does not start the service or launch
 another permission request. Users choose Start sync after connecting both devices

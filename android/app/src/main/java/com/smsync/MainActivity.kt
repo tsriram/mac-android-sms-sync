@@ -271,7 +271,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val (title, detail) = when {
-            !smsAllowed -> R.string.setup_sms_step to R.string.setup_scope
+            !smsAllowed -> R.string.setup_sms_step to R.string.setup_sms_help
             startPending -> R.string.setup_starting_step to R.string.setup_starting_help
             !SmsSyncService.isRunning -> R.string.setup_start_step to R.string.setup_start_help
             !SmsSyncService.isReadyForPairing -> R.string.setup_network_step to R.string.setup_network_help

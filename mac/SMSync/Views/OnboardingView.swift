@@ -53,7 +53,7 @@ struct OnboardingView: View {
 
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Read SMS and verification codes from your Android phone over an encrypted local connection. SMSync does not send messages or sync MMS attachments or RCS.")
+            Text("Read SMS and verification codes from your Android phone over an encrypted local connection. SMSync does not send messages or sync MMS messages (including attachments) or RCS.")
                 .font(.body).foregroundStyle(.secondary)
             step("1", title: "Prepare your phone", detail: "Open SMSync on Android and allow SMS access. Contact names and status notifications are optional.")
             step("2", title: "Connect on the same Wi-Fi", detail: "Tap Start sync on your phone. If macOS asks for Local Network access, allow it so SMSync can find your phone.")
@@ -134,7 +134,7 @@ struct OnboardingView: View {
             if let completed = viewModel.lastSyncDate {
                 Text("Last completed sync: \(completed.formatted())").foregroundStyle(.secondary)
                 if savedCount == 0 {
-                    Text("No SMS messages were found in the completed sync. Messages from RCS chats and MMS attachments are not included.")
+                    Text("No SMS messages were found in the completed sync. Messages from RCS chats and MMS messages (including attachments) are not included.")
                 }
             } else {
                 Text("Keep both devices on the same Wi-Fi for the first sync. You can read saved messages now and resume an interrupted import later.")

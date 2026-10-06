@@ -27,7 +27,7 @@ The main scroll view applies system-window insets. Background operation uses a u
 | `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | Wi-Fi address lookup and multicast discovery. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGING` | User-started remote messaging with a visible notification and Pause action; declare this use in the release submission. |
 
-There are no SMS/MMS delivery receivers and no `RECEIVE_SMS`, `SEND_SMS`, call-log, or SMS-write permission. New SMS are detected through a content observer on the SMS provider. The app does not send SMS, handle MMS attachments, or read RCS.
+There are no SMS/MMS delivery receivers and no `RECEIVE_SMS`, `SEND_SMS`, call-log, or SMS-write permission. New SMS are detected through a content observer on the SMS provider. The app does not send SMS, read MMS messages or their attachments, or read RCS.
 
 ## Draft SMS permission declaration
 

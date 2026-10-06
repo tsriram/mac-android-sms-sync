@@ -382,7 +382,9 @@ struct ThreadDetailsPanel: View {
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
 
-                Text("SMS shown read-only")
+                Text("Read-only SMS. Reply from your phone’s messaging app.")
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 20)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.top, 24)
