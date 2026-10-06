@@ -269,3 +269,13 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Copy feedback now checks the pasteboard result before showing Copied and offers Try Again on failure. Replaced the uncancelled delayed callback with a view-owned task; repeated copying, code changes, and disappearance reset/cancel feedback. Added help and accessibility status text without logging codes or reading clipboard content.
 - Validation: Mac `swift build` and `git diff --check` passed. No tests were added or run. Detection cases, clipboard failures, rapid copying, edits, view disappearance, keyboard access, and VoiceOver remain runtime acceptance checks.
 - Updated TODO and added `docs/MESSAGE_INTERACTIONS.md`. Item 17 remains partial; next are message selection/copying, links, keyboard actions, and full-history search/navigation. Android was unchanged.
+
+## 2026-10-05 — Add message selection, copying, and web links
+
+- Commit subject: `feat: add message selection and web link actions`
+- Continued item 17 with native selectable literal text and Message actions/context menus for copying complete messages, detected verification codes, and web destinations. Standard selected-text Copy remains owned by native text selection; no global shortcut overrides other fields. Native menus provide keyboard alternatives to inline links.
+- Added a serial actor for bounded link detection, with view-owned tasks and stale/canceled-result checks. Detection processes at most 16,384 UTF-16 units and 32 accepted link occurrences per message. Original visible text is preserved; no Markdown/HTML interpretation, previews, network fetching, or shared message-text cache was introduced.
+- Only HTTP(S) destinations with a host and without embedded credentials become underlined links. Browser actions recheck this policy, report launch failure, and offer Copy Link recovery. Menus expose full destinations through help/accessibility labels despite truncated visual titles. Unsupported schemes remain plain text.
+- Copy actions check pasteboard success and report failures. Feedback resets with cancellable view-owned tasks and message-body changes. Existing OTP shortcut behavior remains available.
+- Validation: final Mac `swift build` and `git diff --check` passed. The first build reported the existing SwiftPM unhandled plist/entitlements warnings. No tests were added or run. Selected-text copying, keyboard/menu navigation, VoiceOver, link rendering/opening/failure, Unicode, and rapid edit/page cancellation checks remain pending.
+- Updated TODO and message-interaction documentation. Item 17 remains partial; full-history search with result navigation is next. Android was unchanged.
