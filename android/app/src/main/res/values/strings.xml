@@ -69,4 +69,19 @@
     <string name="remove_paired_macs">Remove All Paired Macs</string>
     <string name="access_expanded">Expanded</string>
     <string name="access_collapsed">Collapsed</string>
+    <string name="revoke_macs_title">Remove all paired Macs?</string>
+    <string name="revoke_macs_message">All Macs will lose access immediately. Pair again to resume syncing. This does not delete messages already stored on a Mac.</string>
+    <string name="revoke_macs_confirm">Remove all</string>
+    <string name="sync_paused">Sync paused</string>
+    <string name="sync_connected">Connected to Mac</string>
+    <string name="sync_enabled">Sync enabled</string>
+    <string name="sync_start_failed">Could not start sync. Keep SMSync open and try again.</string>
+    <!-- %1$s is the local date; %2$s follows the system 12/24-hour preference. -->
+    <string name="last_request_at">%1$s, %2$s</string>
+    <string name="pairing_create_failed">Could not create a secure pairing code. Try again.</string>
+    <string name="pairing_check_failed">Could not check this code. Show a new code to try again.</string>
+    <string name="pairing_expired_notice">This code has expired. Generate a new code to continue.</string>
+    <string name="pairing_inactive_notice">This code is no longer active. It may have been used, replaced, or disabled. Check your Mac, or generate a new code.</string>
+    <string name="revoke_macs_success">All Macs removed. Start sync and pair again when ready.</string>
+    <string name="revoke_macs_failed">Could not remove paired Macs. Try again.</string>
 </resources>

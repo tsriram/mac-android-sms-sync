@@ -22,7 +22,6 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 import com.google.android.material.card.MaterialCardView
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
@@ -129,7 +128,7 @@ class MainActivity : AppCompatActivity() {
                 androidx.appcompat.app.AlertDialog.Builder(this)
                     .setTitle(R.string.pairing_replace_title)
                     .setMessage(R.string.pairing_replace_message)
-                    .setNegativeButton("Cancel", null)
+                    .setNegativeButton(android.R.string.cancel, null)
                     .setPositiveButton(R.string.pairing_new_code) { _, _ -> regeneratePairingCode() }
                     .show()
             } else { regeneratePairingCode() }
@@ -144,10 +143,10 @@ class MainActivity : AppCompatActivity() {
 
         findViewById<Button>(R.id.btn_revoke_devices).setOnClickListener {
             androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Remove all paired Macs?")
-                .setMessage("All Macs will lose access immediately. Pair again to resume syncing. This does not delete messages already stored on a Mac.")
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("Remove all") { _, _ ->
+                .setTitle(R.string.revoke_macs_title)
+                .setMessage(R.string.revoke_macs_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.revoke_macs_confirm) { _, _ ->
                     stopService(Intent(this, SmsSyncService::class.java))
                     work.revokeAll()
                 }.show()
@@ -333,7 +332,7 @@ class MainActivity : AppCompatActivity() {
             cardPin.visibility = android.view.View.GONE
             tvPin.text = ""
             permissionActions.visibility = android.view.View.VISIBLE
-            tvConnectionState.text = "SMS permission required"
+            tvConnectionState.setText(R.string.permission_missing)
             tvServerStatus.text = getString(R.string.status_server_stopped)
             setStatusDot(ContextCompat.getColor(this, R.color.status_red))
             return
@@ -348,11 +347,11 @@ class MainActivity : AppCompatActivity() {
 
         val connected = SmsSyncService.isClientConnected
 
-        tvConnectionState.text = when {
-            !SmsSyncService.isRunning -> "Sync paused"
-            connected -> "Connected to Mac"
-            else -> "Sync enabled"
-        }
+        tvConnectionState.setText(when {
+            !SmsSyncService.isRunning -> R.string.sync_paused
+            connected -> R.string.sync_connected
+            else -> R.string.sync_enabled
+        })
         setStatusDot(
             when {
                 connected -> ContextCompat.getColor(this, R.color.status_green) // authenticated live connection
@@ -372,14 +371,10 @@ class MainActivity : AppCompatActivity() {
         tvLastSync.text = when {
             lastRequest <= 0L -> getString(R.string.last_request_never)
             else -> {
-                val diff = System.currentTimeMillis() - lastRequest
-                when {
-                    diff < 60_000L -> "Just now"
-                    diff < 3_600_000L -> "${diff / 60_000L}m ago"
-                    diff < 86_400_000L -> "${diff / 3_600_000L}h ago"
-                    else -> SimpleDateFormat("MMM d", Locale.getDefault())
-                        .format(Date(lastRequest))
-                }
+                val date = Date(lastRequest)
+                getString(R.string.last_request_at,
+                    android.text.format.DateFormat.getDateFormat(this).format(date),
+                    android.text.format.DateFormat.getTimeFormat(this).format(date))
             }
         }
     }
@@ -400,7 +395,7 @@ class MainActivity : AppCompatActivity() {
         } catch (error: RuntimeException) {
             startPending = false
             refreshStatusUi()
-            Toast.makeText(this, "Could not start sync. Keep SMSync open and try again.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, R.string.sync_start_failed, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -427,7 +422,7 @@ class MainActivity : AppCompatActivity() {
                 dialog.dismiss()
                 Toast.makeText(this, R.string.contact_region_saved, Toast.LENGTH_LONG).show()
             }
-            .setNegativeButton("Cancel", null)
+            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
@@ -453,7 +448,7 @@ class MainActivity : AppCompatActivity() {
         tvPin.visibility = if (ready && active) android.view.View.VISIBLE else android.view.View.GONE
         findViewById<TextView>(R.id.tv_pin_expiry).apply {
             text = if (active) getString(R.string.pairing_expires, seconds / 60, seconds % 60)
-                else if (state.codeNotice != null) state.codeNotice else getString(R.string.pairing_expired)
+                else if (state.codeNotice != null) getString(state.codeNotice) else getString(R.string.pairing_expired)
         }
         tvPinHint.setText(if (active) R.string.pairing_code_hint else R.string.pairing_expired_hint)
         findViewById<Button>(R.id.btn_regenerate_code).isEnabled = ready && !state.busy

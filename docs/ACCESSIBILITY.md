@@ -116,3 +116,23 @@ Acceptance pending: minimum reader/window sizes, opening/closing details with
 keyboard and VoiceOver, focus after closing, resizing across the layout threshold,
 long contact names/counts, increased text size, light/dark appearance, and search/
 local-data sheet sizing. No rendered UI or assistive-technology checks were run.
+
+## Android setup text and request dates
+
+Setup connection labels, removal confirmations, pairing recovery notices, and
+operation feedback now use string resources. The retained activity worker stores
+resource IDs for notices instead of resolved text, so a recreated screen resolves
+them using its current resources. Cancel buttons use Android’s standard label.
+Only English app translations are provided so far; service status and notification
+copy still need resource extraction.
+
+The last Mac data request shows a complete local date and time using Android’s
+date formatter and the user’s 12/24-hour preference. This replaces abbreviated
+English relative times and month/day-only dates, includes the year, and avoids
+labeling a timestamp in the future as “Just now” after a clock change. The existing
+refresh resolves the format/timezone again; it does not change the stored instant.
+
+Acceptance pending: locale/timezone and 12/24-hour changes, retained pairing notices
+after recreation, old/future request timestamps, long translated text, and TalkBack
+reading of the date and recovery messages. No translations or runtime accessibility
+validation are claimed by this change.

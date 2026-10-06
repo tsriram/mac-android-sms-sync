@@ -18,8 +18,8 @@ import java.util.concurrent.Executors
 class ActivityWorkModel(application: Application) : AndroidViewModel(application) {
     data class Counts(val sms: Int?, val contacts: Int?)
     data class SecurityState(val busy: Boolean = false, val revoking: Boolean = false,
-        val qr: android.graphics.Bitmap? = null, val code: String? = null, val message: String? = null,
-        val expiresAtMillis: Long? = null, val expiresAtNanos: Long? = null, val codeNotice: String? = null) {
+        val qr: android.graphics.Bitmap? = null, val code: String? = null, @param:androidx.annotation.StringRes val message: Int? = null,
+        val expiresAtMillis: Long? = null, val expiresAtNanos: Long? = null, @param:androidx.annotation.StringRes val codeNotice: Int? = null) {
         fun remainingMillis(): Long = minOf(
             (expiresAtMillis ?: 0) - System.currentTimeMillis(),
             ((expiresAtNanos ?: 0) - System.nanoTime()) / 1_000_000
@@ -101,7 +101,7 @@ class ActivityWorkModel(application: Application) : AndroidViewModel(application
             }
             main.post {
                 if (!cleared) securityValues.value = if (ticket != pairingRevision) SecurityState()
-                    else result.getOrElse { SecurityState(message = "Could not create a secure pairing code. Try again.") }
+                    else result.getOrElse { SecurityState(message = R.string.pairing_create_failed) }
             }
         }
     }
@@ -132,9 +132,9 @@ class ActivityWorkModel(application: Application) : AndroidViewModel(application
                 if (active?.pin != displayed.substringAfterLast(':') ||
                     current.remainingMillis() <= 0) {
                     val notice = when {
-                        result.isFailure -> "Could not check this code. Show a new code to try again."
-                        current.remainingMillis() <= 0 -> "This code has expired. Generate a new code to continue."
-                        else -> "This code is no longer active. It may have been used, replaced, or disabled. Check your Mac, or generate a new code."
+                        result.isFailure -> R.string.pairing_check_failed
+                        current.remainingMillis() <= 0 -> R.string.pairing_expired_notice
+                        else -> R.string.pairing_inactive_notice
                     }
                     securityValues.value = current.copy(qr = null, code = null, expiresAtMillis = null, expiresAtNanos = null, codeNotice = notice)
                 }
@@ -150,8 +150,8 @@ class ActivityWorkModel(application: Application) : AndroidViewModel(application
             val result = runCatching { AuthManager(app.getSharedPreferences("smsync_prefs", 0)).revokeAll() }
             main.post {
                 if (!cleared) securityValues.value = SecurityState(message = if (result.isSuccess)
-                    "All Macs removed. Start sync and pair again when ready."
-                    else "Could not remove paired Macs. Try again.")
+                    R.string.revoke_macs_success
+                    else R.string.revoke_macs_failed)
             }
         }
     }

@@ -365,3 +365,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Replaced fixed search/local-data sheet sizes with bounded minimum/ideal/maximum dimensions, retaining their existing scrolling content.
 - Validation: Mac `swift build` and `git diff --check` passed. No tests were added or run; Android was unchanged. Rendered minimum-size layouts, resizing/reflow, focus restoration, keyboard/VoiceOver traversal, increased text, and appearance checks remain pending.
 - Updated TODO and `docs/ACCESSIBILITY.md`. Item 19 remains partial; remaining keyboard/focus/contrast/large-text/localization work and rendered assistive-technology acceptance are outstanding.
+
+## 2026-10-06 — Prepare Android setup text for localization
+
+- Commit subject: `fix: localize Android setup text and request dates`
+- Continued item 19 by extracting setup connection labels, paired-Mac removal confirmation/actions, startup failure feedback, and pairing/revocation recovery messages into string resources. Cancel actions use the Android system label.
+- Retained security state now carries annotated string resource IDs, resolved by the current screen when displaying notices or toasts, instead of holding English text across screen recreation.
+- Replaced English relative-time abbreviations and month/day-only last-request dates with complete local date/time formatting that follows Android date and 12/24-hour preferences. Future timestamps no longer appear as “Just now”; the stored request instant is unchanged.
+- Validation: Android `:app:assembleDebug` and `git diff --check` passed. No tests were added or run; Mac was unchanged. Locale/timezone/clock changes, recreation, long text, and TalkBack acceptance remain pending.
+- Updated TODO and `docs/ACCESSIBILITY.md`. Item 19 remains partial; service/notification text extraction, translations, remaining app-wide accessibility work, and rendered acceptance remain outstanding.
