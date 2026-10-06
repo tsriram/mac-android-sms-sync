@@ -59,9 +59,8 @@ struct MessageSearchView: View {
                             else { error = "This conversation is no longer available. Retry the search." }
                         } label: {
                             VStack(alignment: .leading, spacing: 5) {
-                                HStack {
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text(hit.address).font(.headline)
-                                    Spacer()
                                     Text(hit.cursor.date.formatted(date: .abbreviated, time: .shortened))
                                         .font(.caption)
                                 }
@@ -77,17 +76,13 @@ struct MessageSearchView: View {
                     }
                 }
             }
-            HStack {
-                Button("Previous Results") { if !cursors.isEmpty { cursors.removeLast() } }
-                    .disabled(cursors.isEmpty || loading)
-                Text("Page \(cursors.count + 1) · \(hits.count) matches").font(.caption)
-                Spacer()
-                Button("Next Results") { if let next { cursors.append(next) } }
-                    .disabled(next == nil || loading)
+            ViewThatFits(in: .horizontal) {
+                HStack { resultPageButtons }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 8) { resultPageButtons }
             }
         }
         .padding(20)
-        .frame(width: 620, height: 540)
+        .frame(minWidth: 420, idealWidth: 620, maxWidth: 760, minHeight: 400, idealHeight: 540, maxHeight: 620)
         .onAppear { queryFocused = true }
         .onChange(of: database.contentRevision) { _ in cursors.removeAll(); hits = []; next = nil }
         .task(id: Key(query: needle, cursor: cursors.last, revision: database.contentRevision, ready: database.isReady, retry: retry)) {
@@ -109,5 +104,13 @@ struct MessageSearchView: View {
             }
             loading = false
         }
+    }
+
+    @ViewBuilder private var resultPageButtons: some View {
+        Button("Previous Results") { if !cursors.isEmpty { cursors.removeLast() } }
+            .disabled(cursors.isEmpty || loading)
+        Text("Page \(cursors.count + 1) · \(hits.count) matches").font(.caption)
+        Button("Next Results") { if let next { cursors.append(next) } }
+            .disabled(next == nil || loading)
     }
 }

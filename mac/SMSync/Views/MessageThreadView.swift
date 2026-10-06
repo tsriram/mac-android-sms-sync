@@ -40,68 +40,77 @@ struct MessageThreadView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                HStack {
-                    Button("Older messages") { if let older { pendingPage = nil; cursors.append(older) } }
-                        .disabled(older == nil || loading)
-                    Button("Newer messages") { if !cursors.isEmpty { pendingPage = nil; cursors.removeLast() } }
-                        .disabled(cursors.isEmpty || loading)
-                    Spacer()
-                    Text("\(messages.count) of \(conversation.messageCount) messages").font(.caption).foregroundStyle(.secondary)
-                    Button("Latest") {
-                        if through != nil || !cursors.isEmpty {
-                            showingSearchResult = false
-                            pendingPage = nil
-                            cursors.removeAll()
-                        } else { showPendingPage() }
-                    }.disabled(loading || (through == nil && cursors.isEmpty && followingLatest && pendingPage == nil))
-                }.padding(8)
-                if showingSearchResult, cursors.isEmpty, let searchTarget {
-                    Text(!loading && !messages.contains(where: { $0.id == searchTarget.cursor.messageID })
-                        ? "This result changed or was removed. Search again, or choose Latest."
-                        : "Search result highlighted below. Choose Latest to return to recent messages.")
-                        .font(.caption).foregroundStyle(.secondary).padding(8)
-                }
-                if let readError {
-                    HStack {
-                        Text(readError).font(.caption)
-                        Button("Dismiss") { self.readError = nil }
-                    }.padding(8)
-                }
-                if let error = loadError {
-                    HStack { Text(error).font(.caption); Button("Retry") { retry += 1 } }.padding(8)
-                }
-                if pendingPage != nil {
-                    HStack {
-                        Text("This conversation has updates. Your reading position is preserved.")
-                            .font(.caption)
-                        Spacer()
-                        Button("Show Updates") { showPendingPage() }
-                            .disabled(loading || before != loadedBefore)
-                    }.padding(8)
-                }
-                if loading && messages.isEmpty { ProgressView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity) }
-                else {
-                    MessageScrollView(messages: messages, threadID: conversation.id, highlightedID: through?.id, scrollRevision: scrollRevision) { atBottom in
-                        followingLatest = atBottom
-                        if atBottom && before == nil && through == nil && pendingPage != nil { showPendingPage() }
-                    }.id(pageID)
-                        .overlay(alignment: .topTrailing) {
-                            if loading { ProgressView().controlSize(.small).padding(8) }
+        GeometryReader { geometry in
+            let compactDetails = geometry.size.width < 780
+            HStack(spacing: 0) {
+                VStack(spacing: 0) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack { pageButtons; Spacer(); pageCount }.fixedSize(horizontal: true, vertical: false)
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack { pageButtons }.fixedSize(horizontal: true, vertical: false)
+                            pageCount
                         }
+                        VStack(alignment: .leading, spacing: 8) { pageButtons; pageCount }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+                    if showingSearchResult, cursors.isEmpty, let searchTarget {
+                        Text(!loading && !messages.contains(where: { $0.id == searchTarget.cursor.messageID })
+                            ? "This result changed or was removed. Search again, or choose Latest."
+                            : "Search result highlighted below. Choose Latest to return to recent messages.")
+                            .font(.caption).foregroundStyle(.secondary).padding(8)
+                    }
+                    if let readError {
+                        HStack {
+                            Text(readError).font(.caption)
+                            Button("Dismiss") { self.readError = nil }
+                        }.padding(8)
+                    }
+                    if let error = loadError {
+                        HStack { Text(error).font(.caption); Button("Retry") { retry += 1 } }.padding(8)
+                    }
+                    if pendingPage != nil {
+                        HStack {
+                            Text("This conversation has updates. Your reading position is preserved.")
+                                .font(.caption)
+                            Spacer()
+                            Button("Show Updates") { showPendingPage() }
+                                .disabled(loading || before != loadedBefore)
+                        }.padding(8)
+                    }
+                    if loading && messages.isEmpty { ProgressView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    else {
+                        MessageScrollView(messages: messages, threadID: conversation.id, highlightedID: through?.id, scrollRevision: scrollRevision) { atBottom in
+                            followingLatest = atBottom
+                            if atBottom && before == nil && through == nil && pendingPage != nil { showPendingPage() }
+                        }.id(pageID)
+                            .overlay(alignment: .topTrailing) {
+                                if loading { ProgressView().controlSize(.small).padding(8) }
+                            }
+                    }
+                }
+
+                .disabled(showDetails && compactDetails)
+                .allowsHitTesting(!showDetails || !compactDetails)
+                .accessibilityHidden(showDetails && compactDetails)
+
+                if showDetails && !compactDetails {
+                    detailsPanel.frame(width: 300)
+                        .transition(detailsTransition)
                 }
             }
-
-            if showDetails {
-                ThreadDetailsPanel(
-                    name: contactName,
-                    phone: friendlyNumber,
-                    messageCount: conversation.messageCount,
-                    lastMessageDate: conversation.lastMessageDate
-                )
-                .frame(width: 300)
-                .transition(reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity))
+            .overlay(alignment: .trailing) {
+                if showDetails && compactDetails {
+                    ZStack(alignment: .trailing) {
+                        Color.black.opacity(0.18)
+                            .contentShape(Rectangle())
+                            .onTapGesture { toggleDetails() }
+                            .accessibilityHidden(true)
+                        detailsPanel.frame(width: min(340, geometry.size.width))
+                            .background(.background)
+                    }
+                    .transition(detailsTransition)
+                }
             }
         }
         .task(id: LoadKey(cursor: before, through: through, revision: database.threadRevisions[conversation.id] ?? 0, retry: retry)) {
@@ -156,14 +165,55 @@ struct MessageThreadView: View {
                     name: contactName,
                     phone: friendlyNumber,
                     detailsActive: showDetails,
-                    onToggleDetails: {
-                        if reduceMotion { showDetails.toggle() }
-                        else { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showDetails.toggle() } }
-                    }
+                    onToggleDetails: toggleDetails
                 )
             }
         }
         .toolbarBackground(.visible, for: .windowToolbar)
+    }
+
+    private var detailsTransition: AnyTransition {
+        reduceMotion ? .identity : .move(edge: .trailing).combined(with: .opacity)
+    }
+
+    private func toggleDetails() {
+        if reduceMotion { showDetails.toggle() }
+        else { withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { showDetails.toggle() } }
+    }
+
+    private var detailsPanel: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Conversation details").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Close") { toggleDetails() }
+                    .fixedSize()
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityLabel("Close conversation details")
+            }.padding(12)
+            Divider()
+            ThreadDetailsPanel(name: contactName, phone: friendlyNumber,
+                messageCount: conversation.messageCount, lastMessageDate: conversation.lastMessageDate)
+        }
+    }
+
+    private var pageCount: some View {
+        Text("\(messages.count.formatted()) of \(conversation.messageCount.formatted()) messages")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder private var pageButtons: some View {
+        Button("Older messages") { if let older { pendingPage = nil; cursors.append(older) } }
+            .disabled(older == nil || loading)
+        Button("Newer messages") { if !cursors.isEmpty { pendingPage = nil; cursors.removeLast() } }
+            .disabled(cursors.isEmpty || loading)
+        Button("Latest") {
+            if through != nil || !cursors.isEmpty {
+                showingSearchResult = false
+                pendingPage = nil
+                cursors.removeAll()
+            } else { showPendingPage() }
+        }.disabled(loading || (through == nil && cursors.isEmpty && followingLatest && pendingPage == nil))
     }
 
     private func showPendingPage() {

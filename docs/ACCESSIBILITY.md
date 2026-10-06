@@ -88,11 +88,31 @@ Conversation details use no spring or slide transition when Reduce Motion is on.
 The details control exposes the contact and expanded/collapsed state. Details
 content scrolls vertically for long names or increased text. Settings now has
 minimum/ideal dimensions instead of one fixed size, and About uses the same grouped
-form style as other tabs. The inline details panel’s narrow-window horizontal
-layout still needs review.
+form style as other tabs.
 
 Acceptance pending: pairing at minimum sheet/window sizes with QR preview and long
 errors, keyboard reachability of pinned actions, focus after success/failure/stop,
 backgrounding and dismissal, VoiceOver error hints, settings resizing, details with
 long content, and Reduce Motion on/off. No rendered or assistive-technology checks
 were performed for this slice.
+
+## Compact Mac conversation and sheet layouts
+
+Conversation details appear alongside messages when the reader has at least 780
+points of width. In narrower readers they overlay the trailing edge, leaving the
+message view mounted underneath. The covered reader is disabled and hidden from
+accessibility while details are open. A labeled Close button, Escape, the existing
+details toggle, and clicking the dimmed area dismiss details. Transitions continue
+to respect Reduce Motion. Changing layout does not intentionally reset pagination
+or the message view identity; text reflow can still affect the visible position.
+
+Message paging controls move the count below the buttons, then stack the buttons
+when horizontal space is insufficient. Counts use locale-aware integer formatting.
+Search result dates sit below their sender, and search paging controls can stack.
+Search and local-data sheets now use bounded minimum/ideal/maximum dimensions
+instead of one fixed size; their existing scrolling content remains in place.
+
+Acceptance pending: minimum reader/window sizes, opening/closing details with
+keyboard and VoiceOver, focus after closing, resizing across the layout threshold,
+long contact names/counts, increased text size, light/dark appearance, and search/
+local-data sheet sizing. No rendered UI or assistive-technology checks were run.

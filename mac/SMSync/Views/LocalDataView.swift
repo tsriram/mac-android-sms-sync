@@ -72,7 +72,7 @@ struct LocalDataView: View {
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)
-        .frame(width: 550, height: 470)
+        .frame(minWidth: 420, idealWidth: 550, maxWidth: 760, minHeight: 360, idealHeight: 470, maxHeight: 620)
         .alert("Delete this phone’s local data?", isPresented: $confirmDelete, presenting: target) { phone in
             Button("Delete Data", role: .destructive) { viewModel.clearLocalHistory(deviceID: phone.id) }
             Button("Cancel", role: .cancel) {}

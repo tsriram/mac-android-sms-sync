@@ -356,3 +356,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Conversation details now respect Reduce Motion by disabling their explicit spring/slide transition. The toggle exposes contact and expansion state, and long details content scrolls vertically. Settings uses minimum/ideal sizing rather than a fixed window size; About adopts the shared grouped form style.
 - Validation: final Mac `swift build` and `git diff --check` passed. No tests were added or run; Android was unchanged. Minimum-size pairing with QR/errors, focus/keyboard traversal, VoiceOver hints, settings resizing, and reduced-motion behavior remain runtime acceptance checks.
 - Updated TODO and `docs/ACCESSIBILITY.md`. Item 19 remains partial; remaining compact-window layouts, keyboard/focus/contrast review, localization, and rendered assistive-technology acceptance are still outstanding.
+
+## 2026-10-06 — Adapt conversation layouts to compact windows
+
+- Commit subject: `fix: adapt conversation layouts to compact windows`
+- Continued item 19 with conversation details beside wide readers and a trailing overlay in narrow readers. The underlying message view stays mounted, is disabled/hidden from accessibility while covered, and retains its page identity. Added a labeled Close button and Escape dismissal; clicking the dimmed area also closes details. Reduced-motion handling remains in place.
+- Message paging controls adapt from one row to separate count/buttons and finally vertically stacked buttons. Message counts use locale-aware formatting. Search results place dates below senders, and search paging controls can stack.
+- Replaced fixed search/local-data sheet sizes with bounded minimum/ideal/maximum dimensions, retaining their existing scrolling content.
+- Validation: Mac `swift build` and `git diff --check` passed. No tests were added or run; Android was unchanged. Rendered minimum-size layouts, resizing/reflow, focus restoration, keyboard/VoiceOver traversal, increased text, and appearance checks remain pending.
+- Updated TODO and `docs/ACCESSIBILITY.md`. Item 19 remains partial; remaining keyboard/focus/contrast/large-text/localization work and rendered assistive-technology acceptance are outstanding.
