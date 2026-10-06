@@ -299,3 +299,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - About now reads the bundle version and describes read-only SMS scope, local saved history, and browser/clipboard handling. It no longer claims all activity stays on the local network after users open links or copy text.
 - Validation: final Mac `swift build` and `git diff --check` passed. No tests were added or run. macOS 13/newer Settings commands, close/reopen/minimize, popover behavior, persistent pause/relaunch, storage recovery, keyboard, and VoiceOver acceptance remain pending.
 - Updated TODO and added `docs/MAC_SETTINGS.md`. Item 18 remains partial; launch-at-login, paired-device/settings management, and notification/privacy controls remain. Android was unchanged.
+
+## 2026-10-06 — Add opt-in launch at login
+
+- Commit subject: `feat: add opt-in Mac launch at login`
+- Continued item 18 with General settings backed by SMAppService.mainApp on macOS 13+. The toggle reads actual registration state, distinguishes enabled/pending approval/off/missing/unknown states, and offers explicit Login Items navigation and status refresh. Launch and refresh never register automatically.
+- Added one app-owned serial worker for registration, removal, and status reads, with busy gating and coalesced refreshes. Authorized changes survive Settings closure; every operation reads back macOS status. Errors show recovery guidance, and externally changed status clears stale errors on refresh. Activation and Settings appearance refresh state.
+- Bare executables show unavailable guidance. No helper or LaunchAgent was added, and no duplicate registration preference is stored. Login uses existing app startup, including persistent sync pause; disabling login registration does not quit or pause the running app.
+- Validation: consulted the installed Apple SDK SMAppService header; final Mac `swift build` and `git diff --check` passed. Initial build planning reported existing unhandled plist/entitlements warnings. No tests were added or run, and no login item was registered or removed. Signed-app registration/approval, actual login, external revocation, moved apps, and rapid-toggle/window lifecycle acceptance remain pending.
+- Updated TODO and `docs/MAC_SETTINGS.md`. Item 18 remains partial; paired-device/settings management and notification/privacy controls are next. Android was unchanged.

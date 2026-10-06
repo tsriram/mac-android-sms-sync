@@ -6,6 +6,9 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
+            GeneralSettingsTab()
+                .tabItem { Label("General", systemImage: "gearshape") }
+
             ConnectionSettingsTab(viewModel: viewModel)
                 .tabItem { Label("Connection", systemImage: "wifi") }
 
@@ -21,6 +24,49 @@ struct SettingsView: View {
             MainWindowController.shared.closePopover?()
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+}
+
+struct GeneralSettingsTab: View {
+    @ObservedObject private var loginItem = LoginItemManager.shared
+
+    private var status: String {
+        switch loginItem.state {
+        case .unregistered: return "Off. SMSync will not start automatically when you sign in."
+        case .enabled: return "Enabled in macOS Login Items."
+        case .approvalRequired: return "Approval required. Allow SMSync in System Settings → General → Login Items before it can start automatically."
+        case .notFound: return "macOS could not find this login item. Open the installed SMSync app and try again."
+        case .unavailable: return "Launch at login is available in the installed SMSync app."
+        case .unknown: return "macOS returned an unrecognized login-item status. Check Login Items in System Settings."
+        }
+    }
+
+    var body: some View {
+        Form {
+            Section("Startup") {
+                Toggle("Launch SMSync at login", isOn: Binding(
+                    get: { loginItem.requested }, set: loginItem.setEnabled
+                ))
+                .disabled(loginItem.busy || !loginItem.isAppBundle || loginItem.state == .unknown)
+                Text("Starts SMSync when you sign in. Your saved sync pause is preserved.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if loginItem.busy {
+                    ProgressView("Checking macOS login-item status…").controlSize(.small)
+                } else {
+                    Text(status).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
+                if let error = loginItem.errorMessage {
+                    Text(error).font(.callout).foregroundStyle(.red)
+                    Button("Dismiss Error") { loginItem.dismissError() }
+                }
+                if loginItem.isAppBundle {
+                    Button("Open Login Items Settings…") { loginItem.openSystemSettings() }
+                    Button("Refresh Status") { loginItem.refresh() }.disabled(loginItem.busy)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .onAppear { loginItem.refresh() }
     }
 }
 
