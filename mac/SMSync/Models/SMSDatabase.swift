@@ -9,6 +9,7 @@ class SMSDatabase: ObservableObject {
     private var container: NSPersistentContainer?
     private var readContext: NSManagedObjectContext?
     private var threadContext: NSManagedObjectContext?
+    private var searchContext: NSManagedObjectContext?
     private var refreshTask: Task<Void, Never>?
     private var pendingThreads = Set<String>()
     private var readGeneration = UUID()
@@ -43,6 +44,7 @@ class SMSDatabase: ObservableObject {
                 syncContext = loaded.newBackgroundContext()
                 readContext = loaded.newBackgroundContext()
                 threadContext = loaded.newBackgroundContext()
+                searchContext = loaded.newBackgroundContext()
                 // Conflicts must fail the whole transaction, including its checkpoint.
                 syncContext?.mergePolicy = NSErrorMergePolicy
                 loaded.viewContext.automaticallyMergesChangesFromParent = true
@@ -513,7 +515,7 @@ class SMSDatabase: ObservableObject {
     struct MessageCursor: Hashable { let date: Date; let id: Int64 }
     struct MessagePage { let messages: [SMSMessage]; let older: MessageCursor? }
 
-    func messagePage(thread: String, before: MessageCursor?) async throws -> MessagePage {
+    func messagePage(thread: String, before: MessageCursor?, through: MessageCursor? = nil) async throws -> MessagePage {
         guard isReady, let reader = threadContext else { throw StorageFailure(message: "Local history is unavailable.") }
         let generation = readGeneration
         do {
@@ -523,6 +525,9 @@ class SMSDatabase: ObservableObject {
                 var predicates = [Self.threadPredicate(thread)]
                 if let before {
                     predicates.append(NSPredicate(format: "date < %@ OR (date == %@ AND id < %lld)", before.date as NSDate, before.date as NSDate, before.id))
+                }
+                if before == nil, let through {
+                    predicates.append(NSPredicate(format: "date < %@ OR (date == %@ AND id <= %lld)", through.date as NSDate, through.date as NSDate, through.id))
                 }
                 request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
                 request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false), NSSortDescriptor(key: "id", ascending: false)]
@@ -549,6 +554,65 @@ class SMSDatabase: ObservableObject {
             reportFailure(error, operation: "read")
             throw StorageFailure(message: storageError!)
         }
+    }
+
+    struct SearchCursor: Hashable {
+        let date: Date
+        let messageID: Int64
+        let deviceID: String
+    }
+    struct SearchHit: Identifiable {
+        let id: String
+        let thread: String
+        let address: String
+        let snippet: String
+        let cursor: SearchCursor
+        var messageCursor: MessageCursor { MessageCursor(date: cursor.date, id: cursor.messageID) }
+    }
+    struct SearchPage { let hits: [SearchHit]; let next: SearchCursor? }
+
+    func searchMessages(_ query: String, after: SearchCursor?) async throws -> SearchPage {
+        guard isReady, let reader = searchContext else { throw StorageFailure(message: "Local history is unavailable.") }
+        let needle = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(256))
+        guard !needle.isEmpty else { return SearchPage(hits: [], next: nil) }
+        let generation = readGeneration
+        let ticket = SyncSession()
+        let page = try await withTaskCancellationHandler {
+            try await reader.perform {
+                // Explicit token crosses Core Data's executor; obsolete queued searches
+                // skip SQL even when Task cancellation is not inherited by that queue.
+                try ticket.withActive {}
+                reader.reset()
+                defer { reader.reset() }
+                let request = SMSMessageEntity.fetchRequest()
+                var predicates = [NSPredicate(format: "body CONTAINS[cd] %@ OR address CONTAINS[cd] %@", needle, needle)]
+                if let after {
+                    predicates.append(NSPredicate(format: "date < %@ OR (date == %@ AND id < %lld) OR (date == %@ AND id == %lld AND deviceID > %@)",
+                        after.date as NSDate, after.date as NSDate, after.messageID,
+                        after.date as NSDate, after.messageID, after.deviceID))
+                }
+                request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
+                request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false),
+                    NSSortDescriptor(key: "id", ascending: false), NSSortDescriptor(key: "deviceID", ascending: true)]
+                request.fetchLimit = 51
+                let rows = try reader.fetch(request)
+                try ticket.withActive {}
+                let hits = rows.prefix(50).map { row -> SearchHit in
+                    let body = row.body ?? ""
+                    let match = body.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive])
+                    let start = match.map { body.index($0.lowerBound, offsetBy: -50, limitedBy: body.startIndex) ?? body.startIndex } ?? body.startIndex
+                    let excerpt = String(body[start...].prefix(240))
+                    return SearchHit(id: row.objectID.uriRepresentation().absoluteString,
+                        thread: row.threadHash ?? "unknown", address: row.address ?? "Unknown",
+                        snippet: (start == body.startIndex ? "" : "…") + excerpt,
+                        cursor: SearchCursor(date: row.date ?? .distantPast, messageID: row.id, deviceID: row.deviceID ?? ""))
+                }
+                return SearchPage(hits: hits, next: rows.count > 50 ? hits.last?.cursor : nil)
+            }
+        } onCancel: { ticket.invalidate() }
+        try Task.checkCancellation()
+        guard generation == readGeneration else { throw CancellationError() }
+        return page
     }
 
     func clearCache(deviceID: String? = nil) async throws {

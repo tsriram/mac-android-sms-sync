@@ -57,9 +57,42 @@ Native buttons and menus provide keyboard interaction, using the Mac’s configu
 keyboard-navigation settings. Link menu actions provide an alternative to clicking
 inline text. Screen-reader and rendered keyboard behavior still need acceptance.
 
-## Remaining item 17 implementation
+## Full saved-history search
 
-Full-history search with result navigation remains to be implemented.
+Search Messages in the reader toolbar, or Command-F, opens a focused search sheet.
+It searches message bodies and stored phone numbers across all locally saved history,
+including archives and other phones, using literal case/diacritic-insensitive
+substring matching. The existing conversation filter still handles contact names.
+This searches local data only and does not ask the phone to import unsaved history.
+
+Queries are limited to 256 characters and debounced for 300 ms. A dedicated Core
+Data background context serializes reads; an explicit cancellation token rejects
+obsolete queued work before SQL and discards canceled results afterward. An already
+running SQLite query cannot be interrupted by this token, but cannot publish into
+a replacement query. Search does not change schema, checkpoints, or read status.
+
+Each page fetches at most 51 rows and shows 50, with Previous/Next controls. Keyset
+pagination orders by date, message ID, and device identity, so matching IDs/dates
+from different phones have a deterministic tie-breaker. Snippets show text around
+the first body match, alongside sender, date, and phone/archive identity. Empty,
+loading, unavailable-storage, failed-query/retry, and vanished-conversation states
+have explicit feedback. A history revision clears stale results and restarts at
+page one; sustained imports can therefore delay results until revisions settle.
+
+Choosing a result opens that phone-scoped conversation on a bounded 200-message
+page ending at the result’s date/ID, highlights the message, and scrolls to the
+page bottom where the match resides. Older/Newer navigate around that historical
+page; Latest leaves search positioning. Reopening a result creates a fresh reader
+navigation even for the same conversation. Results no longer present on that page, including removed or newly dated messages,
+offer search-again/Latest guidance rather than highlighting an unrelated row. Search
+highlighting applies to the whole message, not individual matching substrings.
+
+Results contain SMS excerpts, so no query/results are logged or persisted as search
+history. Substring search can scan substantial history despite bounded result pages;
+large-history latency still needs profiling. No FTS index or instantaneous-search
+claim is introduced.
+
+Item 17 implementation is complete; runtime acceptance remains pending.
 
 ## Acceptance pending
 
@@ -75,3 +108,10 @@ copy, multiline/Unicode text, literal Markdown/HTML, incoming/outgoing link cont
 repeated links, malformed and custom-scheme URLs, no-browser failure, long messages,
 rapid edits and paging during parsing, menu keyboard navigation, and VoiceOver.
 No runtime UI or browser-opening checks have been run for this slice.
+
+Search acceptance includes matches outside recent pages, number/body/diacritic
+queries, literal wildcard characters, 50/51+ results, equal dates/IDs across phones,
+archives, rapid typing/cancellation, sync and clear during search, failure/retry,
+deleted/re-dated hits, repeated navigation, long message highlighting, historical
+paging/Latest, Command-F/Escape, keyboard result activation, and large-history
+latency. These runtime checks have not been executed.

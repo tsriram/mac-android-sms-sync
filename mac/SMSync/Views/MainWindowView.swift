@@ -4,6 +4,9 @@ struct MainWindowView: View {
     @ObservedObject var viewModel: SyncViewModel
     @ObservedObject private var database = SMSDatabase.shared
     @State private var selectedThreadHash: String?
+    @State private var showSearch = false
+    @State private var searchTarget: SMSDatabase.SearchHit?
+    @State private var searchNavigation = UUID()
 
     private var selectedConversation: Conversation? {
         guard let hash = selectedThreadHash else { return nil }
@@ -13,14 +16,18 @@ struct MainWindowView: View {
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
-                ConversationListView(selectedThreadHash: $selectedThreadHash, viewModel: viewModel)
+                ConversationListView(selectedThreadHash: Binding(get: { selectedThreadHash }, set: {
+                    selectedThreadHash = $0
+                    searchTarget = nil
+                    searchNavigation = UUID()
+                }), viewModel: viewModel)
             }
             .frame(minWidth: 280, idealWidth: 320)
             .background(.bar)
         } detail: {
             if let conversation = selectedConversation {
-                MessageThreadView(conversation: conversation)
-                    .id(conversation.id)
+                MessageThreadView(conversation: conversation, searchTarget: searchTarget)
+                    .id(conversation.id + searchNavigation.uuidString)
             } else {
                 EmptyConversationView(viewModel: viewModel, hasConversations: !database.conversations.isEmpty)
             }
@@ -32,7 +39,19 @@ struct MainWindowView: View {
                 ConnectionBanner(viewModel: viewModel)
             }
         }
+        .sheet(isPresented: $showSearch) {
+            MessageSearchView { hit in
+                guard database.conversations.contains(where: { $0.id == hit.thread }) else { return false }
+                selectedThreadHash = hit.thread
+                searchTarget = hit
+                searchNavigation = UUID()
+                return true
+            }
+        }
         .toolbar {
+            Button { showSearch = true } label: { Label("Search Messages", systemImage: "magnifyingglass") }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(!database.isReady || viewModel.showPairingSheet)
             Button("Set Up Phone") { viewModel.beginSetup() }
         }
         .frame(minWidth: 800, minHeight: 500)

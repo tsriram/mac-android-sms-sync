@@ -2,6 +2,11 @@ import SwiftUI
 
 struct MessageThreadView: View {
     let conversation: Conversation
+    var searchTarget: SMSDatabase.SearchHit? = nil
+    @State private var showingSearchResult = true
+    private var through: SMSDatabase.MessageCursor? {
+        showingSearchResult && cursors.isEmpty ? searchTarget?.messageCursor : nil
+    }
 
     @State private var showDetails = false
     @State private var markReadTask: Task<Void, Never>?
@@ -20,8 +25,9 @@ struct MessageThreadView: View {
     @State private var pendingPage: SMSDatabase.MessagePage?
     @State private var scrollRevision = 0
     @State private var loadedBefore: SMSDatabase.MessageCursor?
+    @State private var loadedThrough: SMSDatabase.MessageCursor?
     private var before: SMSDatabase.MessageCursor? { cursors.last }
-    private struct LoadKey: Hashable { let cursor: SMSDatabase.MessageCursor?; let revision: Int; let retry: Int }
+    private struct LoadKey: Hashable { let cursor: SMSDatabase.MessageCursor?; let through: SMSDatabase.MessageCursor?; let revision: Int; let retry: Int }
 
     private var contactName: String {
         let name = ContactResolver.shared.displayName(for: conversation.contactName, deviceID: conversation.deviceID)
@@ -43,10 +49,19 @@ struct MessageThreadView: View {
                     Spacer()
                     Text("\(messages.count) of \(conversation.messageCount) messages").font(.caption).foregroundStyle(.secondary)
                     Button("Latest") {
-                        if cursors.isEmpty { showPendingPage() }
-                        else { pendingPage = nil; cursors.removeAll() }
-                    }.disabled(loading || (cursors.isEmpty && followingLatest && pendingPage == nil))
+                        if through != nil || !cursors.isEmpty {
+                            showingSearchResult = false
+                            pendingPage = nil
+                            cursors.removeAll()
+                        } else { showPendingPage() }
+                    }.disabled(loading || (through == nil && cursors.isEmpty && followingLatest && pendingPage == nil))
                 }.padding(8)
+                if showingSearchResult, cursors.isEmpty, let searchTarget {
+                    Text(!loading && !messages.contains(where: { $0.id == searchTarget.cursor.messageID })
+                        ? "This result changed or was removed. Search again, or choose Latest."
+                        : "Search result highlighted below. Choose Latest to return to recent messages.")
+                        .font(.caption).foregroundStyle(.secondary).padding(8)
+                }
                 if let readError {
                     HStack {
                         Text(readError).font(.caption)
@@ -67,9 +82,9 @@ struct MessageThreadView: View {
                 }
                 if loading && messages.isEmpty { ProgressView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity) }
                 else {
-                    MessageScrollView(messages: messages, threadID: conversation.id, scrollRevision: scrollRevision) { atBottom in
+                    MessageScrollView(messages: messages, threadID: conversation.id, highlightedID: through?.id, scrollRevision: scrollRevision) { atBottom in
                         followingLatest = atBottom
-                        if atBottom && before == nil && pendingPage != nil { showPendingPage() }
+                        if atBottom && before == nil && through == nil && pendingPage != nil { showPendingPage() }
                     }.id(pageID)
                         .overlay(alignment: .topTrailing) {
                             if loading { ProgressView().controlSize(.small).padding(8) }
@@ -88,24 +103,25 @@ struct MessageThreadView: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .task(id: LoadKey(cursor: before, revision: database.threadRevisions[conversation.id] ?? 0, retry: retry)) {
+        .task(id: LoadKey(cursor: before, through: through, revision: database.threadRevisions[conversation.id] ?? 0, retry: retry)) {
             loading = true
             loadError = nil
             do {
-                let page = try await database.messagePage(thread: conversation.id, before: before)
+                let page = try await database.messagePage(thread: conversation.id, before: before, through: through)
                 try Task.checkCancellation()
-                let changedPage = before != loadedBefore || messages.isEmpty
+                let changedPage = before != loadedBefore || through != loadedThrough || messages.isEmpty
                 if changedPage {
                     pendingPage = nil
                     followingLatest = true
                     pageID = UUID()
                     loadedBefore = before
+                    loadedThrough = through
                     messages = page.messages
                     older = page.older
                 } else if page.messages == messages {
                     pendingPage = nil
                     older = page.older
-                } else if before == nil && followingLatest {
+                } else if before == nil && through == nil && followingLatest {
                     pendingPage = nil
                     messages = page.messages
                     older = page.older
@@ -197,6 +213,7 @@ private struct ThreadBottomPreference: PreferenceKey {
 struct MessageScrollView: View {
     let messages: [SMSMessage]
     let threadID: String
+    let highlightedID: Int64?
     @State private var displayCalendar = Calendar.current
     let scrollRevision: Int
     let onBottomChanged: (Bool) -> Void
@@ -215,7 +232,7 @@ struct MessageScrollView: View {
                                 if group.isDateSeparator {
                                     DateSeparator(day: group.date, now: timeline.date, calendar: displayCalendar)
                                 } else {
-                                    MessageGroupView(group: group)
+                                    MessageGroupView(group: group, highlightedID: highlightedID)
                                 }
                             }
                             Color.clear.frame(height: 1).id(bottomID)
@@ -412,11 +429,20 @@ struct DateSeparator: View {
 
 struct MessageGroupView: View {
     let group: MessageGroup
+    let highlightedID: Int64?
 
     var body: some View {
         VStack(alignment: group.isOutgoing ? .trailing : .leading, spacing: 2) {
             ForEach(Array(group.messages.enumerated()), id: \.element.id) { index, message in
                 MessageBubbleRow(message: message, isOutgoing: group.isOutgoing, index: index, count: group.messages.count)
+                    .background(message.id == highlightedID ? Color.accentColor.opacity(0.12) : .clear,
+                                in: RoundedRectangle(cornerRadius: 10))
+                    .overlay(alignment: .leading) {
+                        if message.id == highlightedID {
+                            RoundedRectangle(cornerRadius: 2).fill(Color.accentColor).frame(width: 3)
+                                .accessibilityLabel("Search result")
+                        }
+                    }
             }
 
             Text(group.date, style: .time)
