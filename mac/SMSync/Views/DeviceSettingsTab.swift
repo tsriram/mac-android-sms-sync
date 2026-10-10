@@ -17,6 +17,10 @@ struct DeviceSettingsTab: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Paired Phone") {
+                if viewModel.pairingUsesFileStorage {
+                    Text("Pairing is saved locally for this development build and will be restored when you reopen SMSync.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 if let phone = viewModel.pairedPhone {
                     LabeledContent("Name", value: phone.name)
                     DisclosureGroup("Connection and identity details") {

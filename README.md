@@ -85,7 +85,15 @@ See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the
 
 Run `bash mac/build-app.sh` for a local debug app, or `bash mac/build-app.sh release`
 for an optimized Apple Silicon + Intel app. Both use ad-hoc signing and are for local
-use. Public signing, notarization, installation, and updates remain pending; see
+use. Debug builds temporarily save pairing credentials in
+`~/Library/Application Support/SMSync/DevelopmentPairing/credentials.json`, so
+pairing survives app quits without Keychain prompts. This development-only file is
+unencrypted, with owner-only access (directory `0700`, file `0600`). Unpairing removes
+it. Saved messages are separate. Release builds still use Keychain. To opt a debug
+build back into Keychain, quit SMSync and launch
+`SMSYNC_USE_KEYCHAIN=1 mac/build/SMSync.app/Contents/MacOS/SMSync`.
+Existing Keychain credentials are untouched by file-based pairing. Public signing,
+notarization, installation, and updates remain pending; see
 [release packaging](docs/RELEASE_PACKAGING.md).
 
 ## Usage

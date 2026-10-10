@@ -9,13 +9,15 @@ class PairingManager: ObservableObject {
 
     private let defaults: UserDefaults
     private let store: PairingCredentialStoring
-    init(defaults: UserDefaults = .standard, store: PairingCredentialStoring = KeychainPairingStore()) {
+    init(defaults: UserDefaults = .standard, store: PairingCredentialStoring = PairingStoreFactory.make()) {
         self.defaults = defaults
         self.store = store
         // Legacy credentials crossed plaintext connections and have no verified phone identity.
         // Never migrate them into a trusted pairing.
         defaults.removeObject(forKey: "pairing.deviceToken")
     }
+
+    var usesFileStorage: Bool { store is FilePairingStore }
 
     var deviceToken: String? { credential?.deviceToken }
     var fingerprint: String? { credential?.fingerprint }

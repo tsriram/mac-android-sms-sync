@@ -100,6 +100,7 @@ class SyncViewModel: ObservableObject {
     private let syncClient = SMSSyncClient()
     private let webSocketManager = WebSocketManager()
     private let pairingManager = PairingManager()
+    var pairingUsesFileStorage: Bool { pairingManager.usesFileStorage }
     var pairedDeviceID: String? { pairingManager.fingerprint }
     struct PairedPhoneSummary: Identifiable {
         let id: String

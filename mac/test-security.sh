@@ -30,5 +30,7 @@ xcrun swiftc -parse-as-library \
     SMSync/Services/SecureConnection.swift \
     SMSync/Services/PairingCredentialStore.swift \
     SMSync/Services/PairingManager.swift \
+    SMSync/Services/FilePairingStore.swift \
+    SMSync/Services/PairingStoreFactory.swift \
     Tests/SecureConnectionTests.swift -o "$test_build_dir/security-tests"
 "$test_build_dir/security-tests" "$(cat "$test_build_dir/port")" "$fingerprint" "$test_build_dir/events"
