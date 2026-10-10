@@ -9,22 +9,19 @@ struct SettingsView: View {
             GeneralSettingsTab()
                 .tabItem { Label("General", systemImage: "gearshape") }
 
-            ConnectionSettingsTab(viewModel: viewModel)
-                .tabItem { Label("Connection", systemImage: "wifi") }
-
             DeviceSettingsTab(viewModel: viewModel)
-                .tabItem { Label("Devices", systemImage: "iphone") }
-
-            SyncSettingsTab(viewModel: viewModel)
-                .tabItem { Label("Sync", systemImage: "arrow.triangle.2.circlepath") }
+                .tabItem { Label("Phone & Sync", systemImage: "iphone") }
 
             NotificationSettingsTab()
-                .tabItem { Label("Privacy", systemImage: "hand.raised") }
+                .tabItem { Label("Notifications & Privacy", systemImage: "hand.raised") }
+
+            StorageSettingsTab(viewModel: viewModel)
+                .tabItem { Label("Storage", systemImage: "externaldrive") }
 
             AboutTab()
                 .tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(minWidth: 520, idealWidth: 560, minHeight: 440, idealHeight: 520)
+        .frame(minWidth: 620, idealWidth: 660, minHeight: 440, idealHeight: 520)
         .background(SettingsWindowRegistration())
         .onAppear {
             MainWindowController.shared.closePopover?()
@@ -73,60 +70,6 @@ struct GeneralSettingsTab: View {
         }
         .formStyle(.grouped)
         .onAppear { loginItem.refresh() }
-    }
-}
-
-struct ConnectionSettingsTab: View {
-    @ObservedObject var viewModel: SyncViewModel
-
-    var body: some View {
-        Form {
-            StorageStatusView(viewModel: viewModel)
-            Section("Status") {
-                LabeledContent("State", value: viewModel.statusTitle)
-                Text(viewModel.connectionStateMessage).font(.caption).foregroundStyle(.secondary)
-                if let name = viewModel.deviceName {
-                    LabeledContent("Device", value: name)
-                }
-            }
-
-            Section("Actions") {
-                if viewModel.canPause {
-                    Button("Pause Sync") { viewModel.pauseSync() }
-                    Text("Pausing keeps saved messages and pairing. Sync stays paused after reopening SMSync until you resume it.")
-                        .font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Button("Resume Sync") {
-                        viewModel.syncNow()
-                    }.disabled(!viewModel.canSync)
-                }
-                Button("Open Saved Messages") { MainWindowController.shared.show() }
-                Button("Set Up Phone…") {
-                    viewModel.beginSetup()
-                    MainWindowController.shared.show()
-                }
-            }
-        }
-        .formStyle(.grouped)
-    }
-
-}
-
-struct SyncSettingsTab: View {
-    @ObservedObject var viewModel: SyncViewModel
-
-    var body: some View {
-        Form {
-            Section("Sync Status") {
-                LabeledContent("Last Completed Sync", value: viewModel.lastSyncDate?.formatted() ?? "Never")
-                LabeledContent("Saved SMS for This Phone", value: "\(viewModel.messagesSynced)")
-                Button("Sync Now") {
-                    viewModel.syncNow()
-                }
-                .disabled(!viewModel.canSync)
-            }
-        }
-        .formStyle(.grouped)
     }
 }
 

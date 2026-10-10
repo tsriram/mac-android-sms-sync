@@ -4,7 +4,10 @@ struct MainWindowView: View {
     @ObservedObject var viewModel: SyncViewModel
     @ObservedObject private var database = SMSDatabase.shared
     @State private var selectedThreadHash: String?
-    @State private var showSearch = false
+    @State private var query = ""
+    @State private var searchMessages = false
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
+    @FocusState private var searchFocused: Bool
     @State private var searchTarget: SMSDatabase.SearchHit?
     @State private var searchNavigation = UUID()
 
@@ -14,15 +17,37 @@ struct MainWindowView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             VStack(spacing: 0) {
-                ConversationListView(selectedThreadHash: Binding(get: { selectedThreadHash }, set: {
-                    selectedThreadHash = $0
-                    searchTarget = nil
-                    searchNavigation = UUID()
-                }), viewModel: viewModel)
+                searchField
+                Picker("Search scope", selection: $searchMessages) {
+                    Text("Conversations").tag(false)
+                    Text("Messages").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+
+                if searchMessages {
+                    MessageSearchView(query: $query, pairedDeviceID: viewModel.pairedDeviceID) { hit in
+                        guard database.conversations.contains(where: { $0.id == hit.thread }) else { return false }
+                        selectedThreadHash = hit.thread
+                        searchTarget = hit
+                        searchNavigation = UUID()
+                        return true
+                    }
+                } else {
+                    ConversationListView(selectedThreadHash: Binding(get: { selectedThreadHash }, set: {
+                        selectedThreadHash = $0
+                        searchTarget = nil
+                        searchNavigation = UUID()
+                    }), searchText: $query, pairedDeviceID: viewModel.pairedDeviceID)
+                }
+                Divider()
+                PhoneStatusView(viewModel: viewModel)
             }
-            .frame(minWidth: 280, idealWidth: 320)
+            .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 420)
             .background(.bar)
         } detail: {
             if let conversation = selectedConversation {
@@ -36,27 +61,52 @@ struct MainWindowView: View {
             VStack(spacing: 0) {
                 StorageStatusView(viewModel: viewModel).padding(.horizontal)
                 PairingSuccessView(viewModel: viewModel).padding(.horizontal)
-                ConnectionBanner(viewModel: viewModel)
-            }
-        }
-        .sheet(isPresented: $showSearch) {
-            MessageSearchView { hit in
-                guard database.conversations.contains(where: { $0.id == hit.thread }) else { return false }
-                selectedThreadHash = hit.thread
-                searchTarget = hit
-                searchNavigation = UUID()
-                return true
+                ConnectionAttentionView(viewModel: viewModel)
             }
         }
         .toolbar {
-            AppSettingsButton()
-            Button { showSearch = true } label: { Label("Search Messages", systemImage: "magnifyingglass") }
+            ToolbarItem {
+                Button {
+                    columnVisibility = .all
+                    searchFocused = true
+                } label: { Label("Search", systemImage: "magnifyingglass") }
                 .keyboardShortcut("f", modifiers: .command)
-                .disabled(!database.isReady || viewModel.showPairingSheet)
-            Button("Set Up Phone") { viewModel.beginSetup() }
+                .help("Search conversations or saved messages (⌘F)")
+            }
+            ToolbarItem { AppSettingsButton() }
+            ToolbarItem {
+                if viewModel.pairedDeviceID == nil {
+                    Button("Set Up Phone") { viewModel.beginSetup() }
+                }
+            }
         }
         .frame(minWidth: 800, minHeight: 500)
     }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(searchMessages ? "Message text or phone number" : "Name, number, or latest message", text: $query)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .accessibilityLabel("Search")
+                .onChange(of: query) { value in
+                    if value.count > 256 { query = String(value.prefix(256)) }
+                }
+            if !query.isEmpty {
+                Button { query = ""; searchFocused = true } label: {
+                    Label("Clear search", systemImage: "xmark.circle.fill")
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .help("Clear search")
+            }
+        }
+        .padding(8)
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .padding(12)
+    }
+
 }
 
 struct EmptyConversationView: View {
@@ -102,38 +152,6 @@ struct EmptyConversationView: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
-    }
-}
-
-struct ConnectionBanner: View {
-    @ObservedObject private var contacts = ContactResolver.shared
-    @ObservedObject var viewModel: SyncViewModel
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Circle().fill(viewModel.statusColor).frame(width: 8, height: 8)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(viewModel.statusTitle).font(.caption.weight(.medium))
-                Text(viewModel.connectionStateMessage).font(.caption).foregroundStyle(.secondary)
-                if let notice = viewModel.networkNotice {
-                    Text(notice).font(.caption).foregroundStyle(.secondary)
-                }
-                if let warning = contacts.storageWarning {
-                    Text(warning).font(.caption).foregroundStyle(.secondary)
-                }
-                if let warning = viewModel.contactWarning {
-                    Text(warning).font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            if viewModel.isWorking { ProgressView().controlSize(.small) }
-            Button("Sync Now") { viewModel.syncNow() }
-                .disabled(!viewModel.canSync)
-                .controlSize(.small)
-        }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
     }
 }
 

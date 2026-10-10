@@ -68,7 +68,7 @@ struct LocalDataView: View {
                     }.padding(.vertical, 6)
                 }
             }
-            Text("Legacy archives and migration recovery copies can contain data from multiple phones. Use Clear Local Data in the menu to remove them along with all saved phone data.")
+            Text("Legacy archives and migration recovery copies can contain data from multiple phones. Use Clear All Local Data in Settings → Storage to remove them along with all saved phone data.")
                 .font(.caption).foregroundStyle(.secondary)
         }
         .padding(20)

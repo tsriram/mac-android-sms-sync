@@ -8,10 +8,10 @@ full latest-message date/time, and preview in the value. Native List selection i
 retained. Decorative avatars are hidden from accessibility because adjacent text
 already names the contact.
 
-The conversation filter has an explicit accessible name, help distinguishing it
-from full-history search, bounded input, a labeled clear control with a larger hit
-area, and a no-match message with Clear Filter recovery. The list is labeled as
-Conversations. Filtering does not erase the selected conversation.
+The shared sidebar search field has an explicit accessible name, bounded input,
+and a labeled clear control that restores focus. A segmented scope picker selects
+Conversations or Messages. Conversation filtering does not erase the selected
+conversation, and message results open beside the result list.
 
 Sidebar dates use the SwiftUI locale/calendar/timezone environment and localized
 short time/date formats. Spoken dates include the full date and time. A minute
@@ -20,7 +20,7 @@ selection, including across midnight. Static hard-coded 12-hour and day/month
 formatters were removed.
 
 Conversation names/previews and message bodies use semantic body/callout/caption
-fonts. Message timestamps use secondary contrast. Copy OTP uses a standard bordered
+fonts. Message timestamps use secondary contrast. Copy code uses a standard bordered
 button with an unconstrained label width and a larger minimum label height; the
 fixed 20-point gradient capsule and explicit copy animation were removed. Message
 actions also have a larger label/hit area. Copy-result feedback and cancellation
@@ -106,11 +106,11 @@ details toggle, and clicking the dimmed area dismiss details. Transitions contin
 to respect Reduce Motion. Changing layout does not intentionally reset pagination
 or the message view identity; text reflow can still affect the visible position.
 
-Message paging controls move the count below the buttons, then stack the buttons
-when horizontal space is insufficient. Counts use locale-aware integer formatting.
-Search result dates sit below their sender, and search paging controls can stack.
-Search and local-data sheets now use bounded minimum/ideal/maximum dimensions
-instead of one fixed size; their existing scrolling content remains in place.
+Older/Newer paging controls sit at the top of the scrollable message history and
+stack when space is insufficient. Jump to Latest appears while reading history or
+away from the latest message. Search result dates sit below their sender; result
+paging controls appear only when another page is available or a previous page can
+be revisited. Local-data sheets retain bounded flexible dimensions.
 
 Acceptance pending: minimum reader/window sizes, opening/closing details with
 keyboard and VoiceOver, focus after closing, resizing across the layout threshold,
@@ -139,19 +139,19 @@ validation are claimed by this change.
 
 ## Saved-message search polish
 
-Search now uses native List selection with a selected first result, an explicit
-Open Message default action (Return), double-click opening, and an Open Message
-accessibility action on each result. Escape still closes the sheet. A labeled clear
-button restores input focus. Distinct initial, searching, no-match, storage-error,
-and retry states share a centered hierarchy. Pagination is hidden before searching
-and after an empty first page, with a compact two-row footer when space is limited.
+Search uses native List selection: selecting a result opens it in the adjacent
+reader, with double-click and an Open Message accessibility action also available.
+Results are not automatically selected while typing. The shared query survives
+result navigation and scope changes. A labeled clear button restores input focus.
+Distinct initial, searching, no-match, storage-error, and retry states remain.
 
-Whitespace edits that leave the trimmed query unchanged retain results instead of
-clearing them without starting a new search. New query/page/revision loads clear
-selection; opening is gated during loading and storage unavailability. Existing
-bounded results, debounce, cancellation, and conversation navigation are retained.
+Whitespace edits that leave the trimmed query unchanged retain results. New
+query/page/revision loads clear selection; opening is gated during loading and
+storage unavailability. Bounded results, debounce, and cancellation are retained.
 
-Acceptance pending: arrow-key List navigation, Return/double-click opening, VoiceOver
-selection/actions, clear-field focus, long queries/results, compact footer layout,
-light/dark appearance, and background history updates. Only compilation and source
-review were performed; rendered UX remains unverified.
+The redesign was compiled and inspected through synthetic SwiftUI content renders
+in light and dark appearances, including the 800-point minimum reader width,
+sidebar search, menu-bar content, onboarding, Phone & Sync, and Storage. These
+renders use temporary fixture services; they do not validate live sync, persisted
+data, native toolbar focus, clipboard interaction, or VoiceOver. Keyboard and
+assistive-technology acceptance remain pending.

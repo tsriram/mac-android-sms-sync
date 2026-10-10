@@ -882,7 +882,7 @@ class SyncViewModel: ObservableObject {
     var connectionStateMessage: String {
         switch connectionState {
         case .disconnected: return "Saved messages remain available. Choose Sync Now to resume."
-        case .discovering: return "Start sync on your phone and connect both devices to the same Wi-Fi. Select your phone from the menu, or enter its address manually."
+        case .discovering: return "Start sync on your phone and connect both devices to the same Wi-Fi. Open setup to choose your phone, or connect with its address in connection details."
         case .connecting: return "Checking the paired phone before fetching messages."
         case .pairing: return pairingError ?? "Enter the pairing code shown on your phone."
         case .syncing: return "\(syncProgress.formatted()) messages checked this pass. Progress is saved as pages finish."

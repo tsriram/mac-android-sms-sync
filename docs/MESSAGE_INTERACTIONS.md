@@ -13,7 +13,7 @@ contains no numbers, and cannot cross a line break. Recognized keywords include
 OTP, one-time password/code/PIN/pass, verification code, security code, passcode,
 login code, registration code, and activation code. There is no bare-number fallback.
 
-If the patterns find distinct candidate codes, no Copy OTP shortcut is offered.
+If the patterns find distinct candidate codes, no Copy code shortcut is offered.
 Repeated matches of the same code are allowed. Bodies over 16,384 UTF-16 units are
 not scanned, bounding work for older imported archives as well as current messages.
 This remains a heuristic: it does not verify sender identity, code validity, or
@@ -21,7 +21,7 @@ expiry, and it does not support every language or alphanumeric code format.
 
 ## Copy feedback
 
-Copy OTP writes only after a click. Copied appears only if the pasteboard write
+Copy code writes only after a click. Copied appears only if the pasteboard write
 succeeds; otherwise Try Again and failure help/accessibility text are shown. A
 view-owned task resets successful feedback after 1.2 seconds and is canceled when
 the view disappears or another copy occurs. Changing the detected code resets
@@ -59,11 +59,14 @@ inline text. Screen-reader and rendered keyboard behavior still need acceptance.
 
 ## Full saved-history search
 
-Search Messages in the reader toolbar, or Command-F, opens a focused search sheet.
-It searches message bodies and stored phone numbers across all locally saved history,
-including archives and other phones, using literal case/diacritic-insensitive
-substring matching. The existing conversation filter still handles contact names.
-This searches local data only and does not ask the phone to import unsaved history.
+The reader’s Search action (Command-F) focuses the shared sidebar field. The
+Conversations scope filters names, numbers, and latest-message previews; Messages
+searches bodies and stored phone numbers across all locally saved history, including
+archives and other phones. Matching uses literal case/diacritic-insensitive substring
+matching. Results stay beside the reader and the query is preserved when opening
+messages or changing scope. Selecting a result with the mouse or keyboard opens it;
+results are not automatically selected while typing. This searches local data only
+and does not ask the phone to import unsaved history.
 
 Queries are limited to 256 characters and debounced for 300 ms. A dedicated Core
 Data background context serializes reads; an explicit cancellation token rejects
@@ -82,9 +85,9 @@ page one; sustained imports can therefore delay results until revisions settle.
 Choosing a result opens that phone-scoped conversation on a bounded 200-message
 page ending at the result’s date/ID, highlights the message, and scrolls to the
 page bottom where the match resides. Older/Newer navigate around that historical
-page; Latest leaves search positioning. Reopening a result creates a fresh reader
+page; Jump to Latest leaves search positioning. Reopening a result creates a fresh reader
 navigation even for the same conversation. Results no longer present on that page, including removed or newly dated messages,
-offer search-again/Latest guidance rather than highlighting an unrelated row. Search
+offer search-again/Jump to Latest guidance rather than highlighting an unrelated row. Search
 highlighting applies to the whole message, not individual matching substrings.
 
 Results contain SMS excerpts, so no query/results are logged or persisted as search

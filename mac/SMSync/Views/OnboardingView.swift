@@ -14,7 +14,9 @@ struct OnboardingView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
-                    Label("SMSync", systemImage: "message.fill").font(.title2.bold())
+                    Label("SMSync", systemImage: "message.fill")
+                        .font(.title2.bold()).foregroundStyle(Color.accentColor)
+                    Text(stepLabel).font(.callout).foregroundStyle(.secondary)
                     Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
                     StorageStatusView(viewModel: viewModel)
                     PairingSuccessView(viewModel: viewModel)
@@ -33,7 +35,7 @@ struct OnboardingView: View {
             Divider()
             HStack {
                 Text("Saved messages are available without your phone.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 Button(database.conversations.isEmpty ? "Set Up Later" : "Read Saved Messages Offline") {
                     viewModel.leaveSetup(pauseSync: true)
@@ -48,39 +50,44 @@ struct OnboardingView: View {
         if viewModel.pairedDeviceID != nil {
             return viewModel.lastSyncDate == nil ? "Bring your messages to your Mac" : "Your saved history is ready"
         }
-        return viewModel.setupSearchStarted ? "Choose your Android phone" : "Read your SMS on your Mac"
+        return viewModel.setupSearchStarted ? "Choose your Android phone" : "Prepare your Android phone"
+    }
+
+    private var stepLabel: String {
+        if viewModel.pairedDeviceID != nil { return "Step 4 of 4 · Import messages" }
+        if viewModel.showPairingSheet { return "Step 3 of 4 · Verify your phone" }
+        return viewModel.setupSearchStarted ? "Step 2 of 4 · Find your phone" : "Step 1 of 4 · Get ready"
     }
 
     private var introduction: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Read SMS and verification codes from your Android phone over an encrypted local connection. SMSync does not send messages or sync MMS messages (including attachments) or RCS.")
-                .font(.body).foregroundStyle(.secondary)
-            step("1", title: "Prepare your phone", detail: "Open SMSync on Android and allow SMS access. Contact names and status notifications are optional.")
-            step("2", title: "Connect on the same Wi-Fi", detail: "Tap Start sync on your phone. If macOS asks for Local Network access, allow it so SMSync can find your phone.")
-            step("3", title: "Verify the phone you choose", detail: "Use the complete pairing code displayed on your phone. Saved messages and contact names stay on this Mac until you delete them in Manage Local Data.")
+        VStack(alignment: .leading, spacing: 20) {
+            Text("Read your SMS and copy verification codes on your Mac over an encrypted local connection.")
+                .font(.title3).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 16) {
+                Label("Open SMSync on Android and allow SMS access.", systemImage: "iphone")
+                Label("Connect your phone and Mac to the same Wi-Fi.", systemImage: "wifi")
+                Label("Tap Start sync on your phone.", systemImage: "arrow.triangle.2.circlepath")
+            }
+            .font(.body)
+            Text("Contact names and status notifications are optional. Allow Local Network access on your Mac if prompted.")
+                .font(.callout).foregroundStyle(.secondary)
             Button("Find My Phone") { viewModel.findSetupPhone() }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
                 .disabled(!viewModel.canSync)
-        }
-    }
-
-    private func step(_ number: String, title: String, detail: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Text(number).font(.headline).frame(width: 30, height: 30)
-                .background(Color.accentColor.opacity(0.12), in: Circle())
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(detail).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
+            Divider()
+            Text("SMS only · Reply from your phone. MMS and RCS aren’t supported.")
+                .font(.callout).foregroundStyle(.secondary)
+            Text("Saved messages and contact names stay on this Mac until you remove them in Settings → Storage.")
+                .font(.callout).foregroundStyle(.secondary)
         }
     }
 
     private var phoneSelection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Keep SMSync running on your phone on the same Wi-Fi. Select it below, then enter the complete code from Show Pairing Code on that phone.")
+            Text("Keep SMSync running on your phone. Choose it below; next, you’ll verify it with the pairing code shown on that phone.")
             Text("Nearby names are not proof of identity. The pairing code verifies the phone you choose.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(.secondary)
             status
             if viewModel.discoveredPhones.isEmpty {
                 Label("No phone found yet", systemImage: "wifi")
@@ -93,7 +100,7 @@ struct OnboardingView: View {
                             Image(systemName: "iphone")
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(phone.name).font(.headline)
-                                Text("\(phone.hostName) · Port \(phone.port)").font(.caption).foregroundStyle(.secondary)
+                                Text("\(phone.hostName) · Port \(phone.port)").font(.callout).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Text("Choose")
@@ -109,7 +116,7 @@ struct OnboardingView: View {
                     TextField("Phone address or hostname", text: $address).textFieldStyle(.roundedBorder)
                         .onSubmit { connectManually() }
                     Text("Use the address shown by SMSync on Android, such as phone.local:8484 or [IPv6]:8484.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(.secondary)
                     if let error = viewModel.manualAddressError { Text(error).foregroundStyle(.red) }
                     Button("Connect") { connectManually() }.disabled(address.isEmpty || !viewModel.canSync)
                 }.padding(.top, 8)
@@ -153,8 +160,8 @@ struct OnboardingView: View {
             Label(viewModel.statusTitle, systemImage: "antenna.radiowaves.left.and.right")
                 .font(.headline)
             Text(viewModel.connectionStateMessage).foregroundStyle(.secondary)
-            if let notice = viewModel.networkNotice { Text(notice).font(.caption).foregroundStyle(.secondary) }
-            if let warning = viewModel.contactWarning { Text(warning).font(.caption).foregroundStyle(.secondary) }
+            if let notice = viewModel.networkNotice { Text(notice).font(.callout).foregroundStyle(.secondary) }
+            if let warning = viewModel.contactWarning { Text(warning).font(.callout).foregroundStyle(.secondary) }
         }
     }
 }

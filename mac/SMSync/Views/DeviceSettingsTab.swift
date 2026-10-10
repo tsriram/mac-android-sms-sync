@@ -3,22 +3,31 @@ import SwiftUI
 struct DeviceSettingsTab: View {
     @ObservedObject var viewModel: SyncViewModel
     @State private var unpairTarget: SyncViewModel.PairedPhoneSummary?
-    @State private var showLocalData = false
-    @State private var confirmClear = false
 
     var body: some View {
         Form {
             StorageStatusView(viewModel: viewModel)
+            Section("Connection") {
+                PhoneConnectionView(viewModel: viewModel)
+            }
+            Section("Sync History") {
+                LabeledContent("Last completed sync", value: viewModel.lastSyncDate?.formatted() ?? "Never")
+                LabeledContent("Saved SMS for this phone", value: viewModel.messagesSynced.formatted())
+                Text("Saved messages are available offline. Pausing sync keeps your pairing and history.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
             Section("Paired Phone") {
                 if let phone = viewModel.pairedPhone {
                     LabeledContent("Name", value: phone.name)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Verified pairing identity").font(.caption).foregroundStyle(.secondary)
-                        Text(phone.id).font(.caption.monospaced()).textSelection(.enabled)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let host = phone.lastKnownHost {
-                        LabeledContent("Last-known address", value: "\(host) · Port \(phone.port)")
+                    DisclosureGroup("Connection and identity details") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Verified pairing identity").font(.caption).foregroundStyle(.secondary)
+                            Text(phone.id).font(.caption.monospaced()).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let host = phone.lastKnownHost {
+                            LabeledContent("Last-known address", value: "\(host) · Port \(phone.port)")
+                        }
                     }
                     Text("SMSync keeps one active pairing. Saved history from other phones can remain available offline.")
                         .font(.caption).foregroundStyle(.secondary)
@@ -34,23 +43,10 @@ struct DeviceSettingsTab: View {
                     }.disabled(viewModel.maintenanceBlocked)
                 }
             }
-            Section("Saved Data") {
-                Button("Manage Data by Phone…") { showLocalData = true }
-                Text("Delete one phone’s saved messages and contacts without changing pairing. Legacy archives and recovery copies are removed only by Clear All Local Data.")
-                    .font(.caption).foregroundStyle(.secondary)
-                Button("Clear All Local Data…", role: .destructive) { confirmClear = true }
-                    .disabled(!viewModel.canManageLocalData)
-            }
+
         }
         .formStyle(.grouped)
-        .sheet(isPresented: $showLocalData) { LocalDataView(viewModel: viewModel) }
         .unpairConfirmation(viewModel: viewModel, target: $unpairTarget)
-        .alert("Clear All Local Data?", isPresented: $confirmClear) {
-            Button("Clear Data", role: .destructive) { viewModel.clearLocalHistory() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("All saved messages, sync progress, contact names, legacy archives, and SMSync migration recovery copies will be removed from this Mac. Sync will pause. Pairing is kept, and Sync Now will download data again. Your phone is untouched.")
-        }
     }
 }
 

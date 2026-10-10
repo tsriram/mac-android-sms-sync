@@ -78,7 +78,7 @@ See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the
 2. Select your Mac as the build destination
 3. Press Cmd+R to build and run
 4. The app will appear in the menu bar
-5. Click the icon → "Pair Device"
+5. Click the icon → "Set Up Phone…"
 6. Tap "Show Pairing Code" in the Android app, then enter the complete code in the Mac app. The code verifies the phone’s identity and expires after two minutes.
 
 ### Packaged Mac builds
@@ -90,9 +90,10 @@ use. Public signing, notarization, installation, and updates remain pending; see
 
 ## Usage
 
-- **Menu bar icon**: Quick access to connection status and recent messages
-- **Full window**: Click "Open Full Window" for conversations sidebar + message threads
-- **Settings**: Manage paired devices, trigger manual sync
+- **Menu bar icon**: Connection status, Open Messages, and Sync Now or Pause/Resume
+- **Full window**: Click "Open Messages" for conversations and message threads
+- **Search**: Press Command-F, then choose Conversations or Messages. Selecting a message result opens it beside the results.
+- **Settings**: Phone & Sync manages pairing and connection; Storage manages saved local history
 - **Updates**: While Android sync is enabled and both devices are connected, live change signals and periodic reconciliation keep the Mac’s SMS copy up to date. Delivery is not guaranteed to be immediate.
 
 ## Privacy

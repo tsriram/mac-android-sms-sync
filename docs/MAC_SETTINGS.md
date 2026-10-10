@@ -10,12 +10,17 @@ showSettingsWindow responder action. There is no independent settings coordinato
 or duplicate custom settings window.
 
 Opening Settings activates the app and closes the popover. A window-key observer
-also closes the popover when an existing Settings window is reopened. Connection
-settings show shared status, storage/maintenance recovery, Pause/Resume, and routes
-to saved messages and setup. Sync settings show saved counts and the last completed
-sync. About uses the bundle version and explains local storage, read-only SMS scope,
-and browser/clipboard handling without claiming all user-triggered activity remains
-on the local network. Existing reader-window reopening remains unchanged.
+also closes the popover when an existing Settings window is reopened. Phone & Sync
+combines shared connection status, Pause/Resume, manual connection, pairing identity,
+saved counts, and last completed sync. Storage contains per-phone history management
+and Clear All Local Data, with the existing confirmations and recovery controls.
+Notifications & Privacy retains notification preferences. About uses the bundle
+version and explains local storage, read-only SMS scope, and browser/clipboard handling.
+
+The reader sidebar footer opens connection details. Routine connection activity
+stays in that footer; storage recovery and actionable connection/contact warnings
+remain above the reader. The menu-bar popover prioritizes Open Messages and sync
+controls, with Settings providing access to administration.
 
 ## Explicit pause
 
@@ -60,13 +65,13 @@ Signed bundle and real login acceptance remain release gates.
 
 ## Devices and saved history
 
-Devices settings distinguishes the single active pairing from history retained
+Phone & Sync settings distinguishes the single active pairing from history retained
 for previously paired phones. It shows the saved pairing name, full selectable
 certificate identity, and last-known address/port, without exposing credentials.
 The address is routing information and is not a claim that the phone is online.
 An unpaired installation offers Set Up Phone through the existing reader workflow.
 
-Settings and the menu share one unpair confirmation. It captures the displayed
+Phone & Sync settings presents the unpair confirmation. It captures the displayed
 phone’s identity and names it in the confirmation; the coordinator rechecks that
 identity before starting. If another pairing replaced it while the dialog was
 open, nothing is unpaired and recovery text explains the change. Unpair actions
@@ -86,7 +91,7 @@ There is no second deletion implementation or implicit phone replacement action.
 
 ## Notifications and privacy
 
-Privacy settings offers opt-in notifications and a separate sound toggle; both
+Notifications & Privacy settings offers opt-in notifications and a separate sound toggle; both
 preferences default off. Permission is requested only by an explicit enable or
 Request Permission action. Startup and Settings appearance only read macOS status.
 Denied permission has System Settings guidance; bare executables cannot request
