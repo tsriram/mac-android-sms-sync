@@ -413,3 +413,9 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Tests and lint: removed the stale timestamp-sync helper and its test call; the device test now expects a closed transport after revocation; the status receiver is private on every Android version; navigation-bar styling is split for API 27; telephony hardware is optional.
 - Validation: 16 Android unit tests, lint with no errors, and the device test on an API 37 emulator passed. All four Mac scripts passed against the macOS 26.5 SDK, including new removal, archive, fresh-start, and identity checks. The Mac app compiles and links.
 - Not verified: the new Mac dialogs and recovery flows have not been run in the app, and no physical phone was used. `swift build` still fails on this Mac (item 21).
+
+## 2026-12-29 — Prototype the Android 17 code exemption
+
+- Tested a throwaway probe app outside the repository on an API 37 emulator. A companion-device association restored hidden code texts, and survived the device leaving, an app reinstall, and a reboot. Recorded results and the proposed design in `docs/ANDROID_17_CODES.md`.
+- Found that the current app, targeting 36, already loses website-style codes (`@domain #code`) on Android 17.
+- Not verified: a real Mac advertising over Bluetooth, a physical phone, or Google Play approval. No app code changed.

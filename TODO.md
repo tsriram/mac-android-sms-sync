@@ -6,7 +6,8 @@ Work in order, one logical change per commit, with a `worklog.md` entry for each
 
 ## Decide first
 
-- [ ] 0. **Android 17 hides verification codes.** With `FILTER_GENERIC_OTP` enabled on an API 37 emulator (the default once the app targets 37), every text containing a code vanished from the SMS provider. Google documents a three-hour delay. Stay on target 36, prototype the "connected device companion app" exemption, and decide the product direction. Hidden rows would also look like deletions to sync.
+- [x] 0. **Android 17 hides verification codes: prototype.** A companion-device association restores them. Website-style codes are already hidden from the current app. See `docs/ANDROID_17_CODES.md`.
+- [ ] 0a. Build it: the Mac advertises over Bluetooth while pairing, and the phone offers Android's approval step. Verify on a physical phone. Stay on target 36 until this ships.
 
 ## Phase 1 — Data loss and dead ends
 
