@@ -60,26 +60,25 @@ jobs:
           working-directory: android
           script: ./gradlew :app:connectedDebugAndroidTest
 
-  mac-tests:
-    name: Mac tests (${{ matrix.name }})
+  mac-tests: # One job: GitHub's Mac machines are scarce, and a job that waits too long fails.
+    name: Mac tests
     runs-on: macos-26
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: storage and security
-            run: for test in codes auth file-pairing security database; do bash "test-$test.sh"; done
-          - name: sync
-            run: bash test-coordinator.sh
-          - name: 50,000 messages
-            run: bash test-coordinator.sh 50000
+    defaults:
+      run:
+        working-directory: mac
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: ${{ matrix.run }}
-        working-directory: mac
+      - name: Storage, security, and code detection
+        run: for test in codes auth file-pairing security database; do bash "test-$test.sh"; done
+      - name: Sync
+        if: ${{ !cancelled() }}
+        run: bash test-coordinator.sh
+      - name: 50,000 messages
+        if: ${{ !cancelled() }}
+        run: bash test-coordinator.sh 50000
 
   mac-app:
     name: Mac app
