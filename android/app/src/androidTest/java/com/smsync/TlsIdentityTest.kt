@@ -64,7 +64,10 @@ class TlsIdentityTest {
                 assertTrue(connected.await(5, TimeUnit.SECONDS))
                 auth.revokeAll()
                 server.closeRevokedClients()
-                assertEquals(0x88, it.getInputStream().read()) // Close control frame.
+                // Revocation closes the transport directly; no close frame is promised.
+                val next = runCatching { it.getInputStream().read() }
+                assertFalse("Revoked connection stayed open", next.exceptionOrNull() is java.net.SocketTimeoutException)
+                assertEquals(-1, next.getOrDefault(-1))
             }
             socket().use {
                 it.getOutputStream().write("GET /api/info HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer $token\r\n\r\n".toByteArray())

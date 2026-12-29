@@ -173,16 +173,10 @@ class LocalServer(
     }
 
     private fun handleRecent(): NanoHTTPD.Response {
-        val messages = smsReader.recentMessages().sortedBy { it.id }
-        val upper = messages.lastOrNull()?.id ?: 0L
-        val array = JSONArray()
-        var budget = 512
-        messages.forEach { msg ->
-            val value = messageJSON(msg)
-            budget += value.toString().toByteArray(Charsets.UTF_8).size
-            if (budget > ProtocolLimits.RESPONSE_BYTES) throw ProtocolLimits.Exceeded()
-            array.put(value)
-        }
+        // Newest messages win the byte budget; the preview is never authoritative.
+        val rows = fittingMessages(smsReader.recentMessages()).sortedBy { it.getLong("id") }
+        val upper = rows.lastOrNull()?.getLong("id") ?: 0L
+        val array = JSONArray(rows)
         return jsonResponse(JSONObject().apply {
             put("protocol", 2); put("after", 0); put("upper", upper); put("next", upper)
             put("hasMore", false); put("messages", array)
@@ -221,10 +215,15 @@ class LocalServer(
         }
         return try {
             val page = smsReader.syncPage(after, upper, limit)
-            val messages = messageArray(page.messages)
+            val rows = fittingMessages(page.messages)
+            // A page over the byte budget ends early at its last sent row. The remaining
+            // rows are requested next, so nothing is skipped or treated as deleted.
+            val cut = rows.size < page.messages.size
+            if (cut && rows.isEmpty()) throw ProtocolLimits.Exceeded()
             jsonResponse(JSONObject().apply {
                 put("protocol", 2); put("after", after); put("upper", page.upper)
-                put("next", page.next); put("hasMore", page.hasMore); put("messages", messages)
+                put("next", if (cut) rows.last().getLong("id") else page.next)
+                put("hasMore", cut || page.hasMore); put("messages", JSONArray(rows))
             }).also { onDataRequested() }
         } catch (error: ProtocolLimits.Exceeded) { throw error
         } catch (_: IOException) {
@@ -256,14 +255,14 @@ class LocalServer(
             return jsonResponse(JSONObject().put("error", "Allow Contacts access on your phone").put("code", "contacts_permission"), Response.Status.FORBIDDEN)
         }
         var contactBytes = 512
-        contacts.forEach { contact ->
+        for (contact in contacts) {
             val value = JSONObject().apply {
                 put("name", contact.name)
                 put("number", contact.number)
                 put("aliases", JSONArray(contact.aliases))
             }
             contactBytes += value.toString().toByteArray(Charsets.UTF_8).size + 1
-            if (contactBytes > ProtocolLimits.RESPONSE_BYTES) throw ProtocolLimits.Exceeded()
+            if (contactBytes > ProtocolLimits.RESPONSE_BYTES) break // Keep the names that fit.
             contactsArray.put(value)
         }
         onDataRequested()
@@ -274,11 +273,24 @@ class LocalServer(
     }
 
     private fun messageJSON(msg: com.smsync.models.SmsMessage): JSONObject {
-        if (msg.body.length > ProtocolLimits.MESSAGE_CHARS || msg.address.length > ProtocolLimits.ADDRESS_CHARS) throw ProtocolLimits.Exceeded()
         return JSONObject().apply {
-            put("id", msg.id); put("address", msg.address); put("body", msg.body)
-            put("date", msg.date); put("type", msg.type); put("read", msg.read)
+            put("id", msg.id); put("address", ProtocolLimits.clip(msg.address, ProtocolLimits.ADDRESS_CHARS))
+            put("body", ProtocolLimits.body(msg.body))
+            put("date", ProtocolLimits.date(msg.date)); put("type", ProtocolLimits.type(msg.type)); put("read", msg.read)
         }
+    }
+
+    /** The longest prefix whose encoded rows stay within the response limit. */
+    private fun fittingMessages(rows: List<com.smsync.models.SmsMessage>): List<JSONObject> {
+        val result = mutableListOf<JSONObject>()
+        var size = 512
+        for (row in rows) {
+            val value = messageJSON(row)
+            size += value.toString().toByteArray(Charsets.UTF_8).size + 1
+            if (size > ProtocolLimits.RESPONSE_BYTES) break
+            result.add(value)
+        }
+        return result
     }
 
     private fun messageArray(rows: List<com.smsync.models.SmsMessage>): JSONArray {

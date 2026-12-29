@@ -25,10 +25,10 @@ class ContactReader(
             do {
                 val name = it.getString(it.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME))
                 val number = it.getString(it.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER))
-                if ((name?.length ?: 0) > 512 || (number?.length ?: 0) > 512) throw ProtocolLimits.Exceeded()
-                if (!name.isNullOrBlank() && !number.isNullOrBlank()) {
-                    if (contacts.size >= ProtocolLimits.CONTACTS) throw ProtocolLimits.Exceeded()
-                    contacts.add(Contact(name = name, number = number, aliases = ContactNumberAliases.aliases(number, country)))
+                // An unusable number cannot match a sender; skip that row, not every name.
+                if (!name.isNullOrBlank() && !number.isNullOrBlank() && number.length <= ProtocolLimits.CONTACT_CHARS) {
+                    if (contacts.size >= ProtocolLimits.CONTACTS) break
+                    contacts.add(Contact(name = ProtocolLimits.clip(name, ProtocolLimits.CONTACT_CHARS), number = number, aliases = ContactNumberAliases.aliases(number, country)))
                 }
             } while (it.moveToNext())
         }

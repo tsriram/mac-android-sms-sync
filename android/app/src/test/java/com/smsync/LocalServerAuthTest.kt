@@ -56,6 +56,47 @@ class LocalServerAuthTest {
         verify(contacts).getAllContacts()
     }
 
+    private fun json(response: NanoHTTPD.Response): org.json.JSONObject {
+        assertEquals(NanoHTTPD.Response.Status.OK, response.status)
+        return org.json.JSONObject(response.data.bufferedReader().readText())
+    }
+
+    private fun sync(token: String): org.json.JSONObject {
+        val session = request("/api/sync", token)
+        `when`(session.parameters).thenReturn(mutableMapOf("after" to mutableListOf("0")))
+        return json(server.serve(session))
+    }
+
+    @Test fun unusualMessageIsShortenedInsteadOfBlockingSync() {
+        val token = auth.pair(auth.generatePin())!!
+        val huge = com.smsync.models.SmsMessage(1, "9".repeat(600), "\uD83D\uDE00".repeat(10_000), Long.MAX_VALUE, 1, false)
+        val normal = com.smsync.models.SmsMessage(2, "555", "ok", 5, 1, false)
+        `when`(sms.syncPage(0, null, 200)).thenReturn(SmsReader.SyncPage(listOf(huge, normal), 2, 2, false))
+        val page = sync(token)
+        val first = page.getJSONArray("messages").getJSONObject(0)
+        val body = first.getString("body")
+        assertTrue(body.length <= ProtocolLimits.MESSAGE_CHARS && body.endsWith(ProtocolLimits.SHORTENED))
+        assertFalse(body.removeSuffix(ProtocolLimits.SHORTENED).last().isHighSurrogate())
+        assertEquals(512, first.getString("address").length)
+        assertEquals(253_402_300_799_999L, first.getLong("date"))
+        assertEquals("ok", page.getJSONArray("messages").getJSONObject(1).getString("body"))
+        assertFalse(page.getBoolean("hasMore"))
+    }
+
+    @Test fun oversizedPageEndsEarlyWithoutLosingRows() {
+        val token = auth.pair(auth.generatePin())!!
+        val rows = (1L..200L).map { com.smsync.models.SmsMessage(it, "555", "\u0001".repeat(16_000), it, 1, false) }
+        `when`(sms.syncPage(0, null, 200)).thenReturn(SmsReader.SyncPage(rows, 200, 200, false))
+        `when`(sms.recentMessages()).thenReturn(rows.reversed())
+        val page = sync(token)
+        val messages = page.getJSONArray("messages")
+        assertTrue(messages.length() in 1..199)
+        assertTrue(page.getBoolean("hasMore"))
+        assertEquals(messages.getJSONObject(messages.length() - 1).getLong("id"), page.getLong("next"))
+        val recent = json(server.serve(request("/api/recent", token))).getJSONArray("messages")
+        assertEquals(200L, recent.getJSONObject(recent.length() - 1).getLong("id"))
+    }
+
     @Test fun authorizedWebSocketReachesUpgrade() {
         val token = auth.pair(auth.generatePin())!!
         val session = request("/ws", token)

@@ -1,6 +1,6 @@
 # Protocol validation and limits
 
-Update both apps. These limits reject unsupported requests/data; they do not truncate authoritative pages and pretend a sync succeeded.
+Update both apps. Unsupported requests are rejected. Oversized phone data is shortened with a visible note or sent in smaller pages, so one unusual row cannot block every other message.
 
 | Boundary | Limit / behavior |
 | --- | --- |
@@ -9,9 +9,9 @@ Update both apps. These limits reject unsupported requests/data; they do not tru
 | Other request bodies | Absent or Content-Length 0. GET for reads/live upgrade; POST for revocation. |
 | Numeric parameters | Unsigned decimal syntax, parsed range checks, known names only, exactly one value. Sync pages are 1–200 rows. Legacy offset pages are at most 200 rows and offset 100,000. |
 | Legacy timestamp route | `since` is rejected. The Mac helper fails locally; use bounded ID reconciliation. |
-| SMS fields | Body at most 16,384 UTF-16 code units; address at most 512. Oversized rows fail the request rather than being omitted. |
-| Contacts | At most 10,000 valid phone rows; names/numbers at most 512 UTF-16 code units each. Excess data returns an error, never a partial success. Contact pagination remains future work. |
-| JSON responses | At most 8 MiB UTF-8. Android bounds construction of message/contact arrays and checks final output. Mac checks declared length and streams at most 8 MiB before decoding, including when length is absent or inaccurate. |
+| SMS fields | Body at most 16,384 UTF-16 code units; address at most 512. Android shortens longer bodies and adds a note, clips longer addresses, and clamps unrepresentable dates and types. |
+| Contacts | At most 10,000 valid phone rows; names/numbers at most 512 UTF-16 code units each. Longer names are clipped, rows with longer numbers are skipped, and rows past the count or response limit are left out. Contact pagination remains future work. |
+| JSON responses | At most 8 MiB UTF-8. A sync page over the limit ends at its last sent row with `hasMore: true`; the remaining rows are requested next. Android also checks final output. Mac checks declared length and streams at most 8 MiB before decoding, including when length is absent or inaccurate. |
 | Mac response validation | Successful payloads require JSON content type; malformed JSON/envelopes/field sizes become protocol errors. Existing cursor, ordering, uniqueness, date, and compatibility checks remain. |
 | Android live input | Only masked, unfragmented ping/pong/close frames, payload at most 125 bytes. Text/binary/continuation/extended-length/reserved-bit frames are rejected before NanoWSD payload allocation. Client application messages are not supported. |
 | Mac live input | Maximum message size 64 KiB. Server events remain sync hints, never direct writes. |
@@ -34,7 +34,7 @@ Closing a socket cannot forcibly stop an Android content provider that ignores i
 - 413 means data exceeds the supported limits. The Mac pauses authoritative sync with guidance, retaining saved checkpoints/history. Optional preview failure can fall back to normal reconciliation.
 - Malformed responses, permission errors, and size errors stop authoritative sync for user action. Transient server/network failures use the existing bounded retry path.
 
-A phone with more than 10,000 contact rows may sync messages successfully while contact names remain unavailable. An SMS exceeding field/response limits blocks its authoritative page; it is not silently skipped or deleted. These are explicit current product limits.
+A phone with more than 10,000 contact rows supplies names for the first 10,000 only. The full text of a shortened SMS remains on the phone.
 
 ## Runtime acceptance still required
 

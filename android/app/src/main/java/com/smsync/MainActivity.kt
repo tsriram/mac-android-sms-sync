@@ -200,11 +200,8 @@ class MainActivity : AppCompatActivity() {
     private fun registerStatusReceiver() {
         if (receiverRegistered) return
         val filter = IntentFilter(SmsSyncService.ACTION_STATUS)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(statusReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(statusReceiver, filter)
-        }
+        // Compat enforces the same private-sender rule on Android 12 and older.
+        ContextCompat.registerReceiver(this, statusReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
     }
 
