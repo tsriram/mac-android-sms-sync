@@ -419,3 +419,10 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Tested a throwaway probe app outside the repository on an API 37 emulator. A companion-device association restored hidden code texts, and survived the device leaving, an app reinstall, and a reboot. Recorded results and the proposed design in `docs/ANDROID_17_CODES.md`.
 - Found that the current app, targeting 36, already loses website-style codes (`@domain #code`) on Android 17.
 - Not verified: a real Mac advertising over Bluetooth, a physical phone, or Google Play approval. No app code changed.
+
+## 2026-12-29 — Keep verification codes available on Android 17
+
+- The phone reports when Android is delaying codes and offers Find My Mac, which opens Android's companion approval dialog. The Mac offers Allow Codes and advertises over Bluetooth for three minutes only after that click. Removing the last paired Mac removes the approval.
+- While codes are hidden, the Mac does not treat recent missing messages as deleted.
+- Validation: 18 Android unit tests and lint passed. All four Mac scripts passed and the app links. On an API 37 emulator with the code filter enabled, the real phone app hid both kinds of code, showed both after approval, recovered from a canceled dialog, and removed the approval through both unpair and Remove All Paired Macs. A script stood in for the Mac app, and a simulated Bluetooth device for its advertising.
+- Not verified: advertising from a real Mac, the macOS Bluetooth prompt, the new Mac notice on screen, or a physical phone (item 0b).

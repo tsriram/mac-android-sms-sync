@@ -23,18 +23,21 @@ The target 37 association used `CompanionDeviceManager.associate` and Android's 
 
 Self-managed associations need no Bluetooth, but their permission is limited to system apps on this build. The phone must therefore discover the Mac over Bluetooth once.
 
-## Proposed design
+## How SMSync uses it
 
-1. While pairing, the Mac advertises an SMSync Bluetooth LE service UUID. It stops when pairing ends. This needs Bluetooth permission on the Mac.
-2. After PIN pairing succeeds, the phone offers "Allow verification codes" and opens Android's dialog, filtered to that UUID. No phone Bluetooth permission is needed.
-3. The association grants nothing else. Certificate pinning and the paired credential remain the only trust between the devices.
-4. Skipping is allowed. The phone then shows that some codes are delayed and offers the step again. Offer it to already paired phones too.
-5. Remove the association when the last Mac is unpaired.
+1. The phone includes `codesDelayed` in `/api/info` when it runs Android 17 or later, has no association, and supports Bluetooth LE. The flag is also part of `historyRevision`, so the Mac reconciles as soon as it changes.
+2. The Mac then offers **Allow Codes**. Only that button starts Bluetooth, which may show the macOS permission prompt. The Mac advertises an SMSync service UUID for three minutes and stops once the phone reports codes are visible.
+3. The phone shows a card with **Find My Mac**, which opens Android's dialog filtered to that UUID. The phone app needs no Bluetooth permission.
+4. The association grants the Mac nothing. Any nearby device could advertise the UUID, but message access still depends only on certificate pinning and the paired credential.
+5. Removing the last paired Mac, from either app, removes the association.
 
-Without an association, codes can disappear from and later return to the provider. Sync must not report such a change as a deletion on the phone.
+While `codesDelayed` is true, the Mac keeps saved messages from the last four hours even if the phone omits them, because they may only be hidden. A later pass removes any that were really deleted.
+
+Phones without Bluetooth LE or companion support show an explanation instead of the button.
 
 ## Still unverified
 
 - A real Mac advertising to a physical phone, and behaviour on non-Pixel phones.
+- The Mac's Bluetooth permission prompt, advertising, and new notice in the running app.
 - Phones without Bluetooth, or with it turned off.
 - Google Play approval. Its SMS policy lists companion and cross-device sync exceptions, granted case by case.

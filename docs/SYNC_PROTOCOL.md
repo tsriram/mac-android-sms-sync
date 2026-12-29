@@ -17,6 +17,8 @@ The Mac validates version, echoed cursor/bound, ordering, unique IDs, bounds, pr
 
 Before step 2 or 4 removes 20 or more rows amounting to at least a fifth of the saved history in one pass, the page is refused and sync stops until the user chooses to check again, archive the rows, or remove them. The checkpoint carries the running removal count.
 
+While the phone reports `codesDelayed: true`, missing rows newer than four hours are kept, because Android may be hiding them. See [verification codes on Android 17](ANDROID_17_CODES.md).
+
 The verified Android certificate fingerprint identifies the phone. Network addresses and reissued pairing tokens do not define history identity. The serial writer applies reconciliation pages and an optional recent-message preview fetched before the pass. Live socket events never write messages. The preview only upserts and does not change checkpoints or delete missing rows. A failed save rolls back both history changes and the cursor. After interruption or Mac restart, the next connection resumes the last committed page boundary. A response received but not saved is requested again.
 
 ## Consistency and live changes

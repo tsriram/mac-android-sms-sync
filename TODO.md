@@ -7,7 +7,8 @@ Work in order, one logical change per commit, with a `worklog.md` entry for each
 ## Decide first
 
 - [x] 0. **Android 17 hides verification codes: prototype.** A companion-device association restores them. Website-style codes are already hidden from the current app. See `docs/ANDROID_17_CODES.md`.
-- [ ] 0a. Build it: the Mac advertises over Bluetooth while pairing, and the phone offers Android's approval step. Verify on a physical phone. Stay on target 36 until this ships.
+- [x] 0a. Build the approval step into both apps. The phone side passed end to end on an emulator with a simulated Mac.
+- [ ] 0b. Verify it with a real Mac and a physical Android 17 phone. Stay on target 36 until then.
 
 ## Phase 1 — Data loss and dead ends
 
