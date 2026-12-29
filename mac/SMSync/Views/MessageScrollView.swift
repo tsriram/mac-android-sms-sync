@@ -18,7 +18,7 @@ struct MessageScrollView<HistoryControls: View>: View {
             GeometryReader { geometry in
                 ScrollViewReader { proxy in
                     ScrollView {
-                        LazyVStack(spacing: 3) {
+                        LazyVStack(spacing: 12) {
                             historyControls
                             ForEach(groups) { group in
                                 if group.isDateSeparator {
@@ -30,8 +30,8 @@ struct MessageScrollView<HistoryControls: View>: View {
                             Color.clear.frame(height: 1).id(bottomID)
                         }
                         .padding(.vertical, 16)
-                        .padding(.horizontal, 24)
-                        .frame(maxWidth: 780)
+                        .padding(.horizontal, 32)
+                        .frame(maxWidth: ReaderTheme.readingWidth)
                         .frame(maxWidth: .infinity)
                         .background(
                             GeometryReader { content in
@@ -41,7 +41,7 @@ struct MessageScrollView<HistoryControls: View>: View {
                         )
 
                     }
-                    .background(Color(nsColor: .textBackgroundColor))
+                    .background(ReaderTheme.canvas)
                     .coordinateSpace(name: viewport)
                     .onPreferenceChange(ThreadBottomPreference.self) { bottom in
                         guard bottom.isFinite else { return }

@@ -23,9 +23,11 @@ struct DateSeparator: View {
     }
 
     var body: some View {
-        Text(label)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.vertical, 16)
+        HStack(spacing: 16) {
+            Rectangle().fill(ReaderTheme.border).frame(height: 0.5)
+            Text(label).font(.caption.bold()).foregroundStyle(.secondary).fixedSize()
+            Rectangle().fill(ReaderTheme.border).frame(height: 0.5)
+        }
+        .padding(.vertical, 5)
     }
 }

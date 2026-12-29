@@ -1,9 +1,15 @@
 import SwiftUI
 
-struct ConversationRow: View {
+struct ConversationRow: View, Equatable {
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.conversation == rhs.conversation && lhs.now == rhs.now
+            && lhs.pairedDeviceID == rhs.pairedDeviceID && lhs.isSelected == rhs.isSelected
+    }
+
     let conversation: Conversation
     let now: Date
     let pairedDeviceID: String?
+    let isSelected: Bool
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
     @Environment(\.timeZone) private var timeZone
@@ -50,46 +56,60 @@ struct ConversationRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            AvatarView(name: contactName, size: 40)
+        HStack(alignment: .top, spacing: 12) {
+            AvatarView(name: contactName, size: 34)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(contactName)
-                        .font(.body.weight(hasUnread ? .semibold : .medium))
+                        .font(.headline)
                         .lineLimit(1)
+
+                    if let archiveLabel {
+                        Image(systemName: "archivebox")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .help(archiveLabel)
+                    }
 
                     Spacer(minLength: 8)
 
                     Text(lastMessageTime)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
 
                 HStack(spacing: 4) {
                     Text(conversation.preview)
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(2, reservesSpace: true)
 
                     if hasUnread {
                         Spacer(minLength: 8)
                         Text(conversation.unreadCount.formatted())
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(ReaderTheme.accent)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
-                            .background(Color.accentColor.opacity(0.15), in: Capsule())
+                            .background(ReaderTheme.surface, in: Capsule())
                             .fixedSize()
                     }
                 }
-                if let archiveLabel {
-                    Label(archiveLabel, systemImage: "archivebox")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(isSelected ? ReaderTheme.selection : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 14))
+        .overlay(alignment: .leading) {
+            if isSelected {
+                Capsule().fill(ReaderTheme.accent).frame(width: 3, height: 24).padding(.leading, 1)
+            }
+        }
+        .foregroundStyle(.primary)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(contactName)
         .accessibilityValue(accessibleSummary)

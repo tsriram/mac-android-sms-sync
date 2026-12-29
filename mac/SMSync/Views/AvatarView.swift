@@ -6,11 +6,11 @@ struct AvatarView: View {
 
     var body: some View {
         ZStack {
-            Circle()
-                .fill(Color(nsColor: .quaternaryLabelColor))
+            RoundedRectangle(cornerRadius: size * 0.34)
+                .fill(ReaderTheme.avatarColor(for: name))
             Text(initials)
                 .font(.system(size: size * 0.38, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

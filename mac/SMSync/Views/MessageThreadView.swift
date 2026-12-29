@@ -9,16 +9,14 @@ struct MessageThreadView: View {
         showingSearchResult && cursors.isEmpty ? searchTarget?.messageCursor : nil
     }
 
-    @State private var showDetails = false
-    @State private var markReadTask: Task<Void, Never>?
-    @State private var readError: String?
+    @Binding var showDetails: Bool
     @ObservedObject private var contacts = ContactResolver.shared
 
     @ObservedObject private var database = SMSDatabase.shared
     @State private var messages: [SMSMessage] = []
     @State private var cursors: [SMSDatabase.MessageCursor] = []
     @State private var older: SMSDatabase.MessageCursor?
-    @State private var loading = false
+    @State private var loading = true
     @State private var loadError: String?
     @State private var retry = 0
     @State private var pageID = UUID()
@@ -49,12 +47,6 @@ struct MessageThreadView: View {
                             ? "This result changed or was removed. Search again, or choose Jump to Latest."
                             : "Search result highlighted below. Choose Jump to Latest to return to recent messages.")
                             .font(.caption).foregroundStyle(.secondary).padding(8)
-                    }
-                    if let readError {
-                        HStack {
-                            Text(readError).font(.caption)
-                            Button("Dismiss") { self.readError = nil }
-                        }.padding(8)
                     }
                     if let error = loadError {
                         HStack { Text(error).font(.caption); Button("Retry") { retry += 1 } }.padding(8)
@@ -96,6 +88,7 @@ struct MessageThreadView: View {
                         .padding(12)
                         .background(.bar)
                     }
+
                 }
 
                 .disabled(showDetails && compactDetails)
@@ -153,31 +146,6 @@ struct MessageThreadView: View {
             catch { loadError = error.localizedDescription }
             loading = false
         }
-        .onDisappear { markReadTask?.cancel(); markReadTask = nil }
-        .toolbar {
-            ToolbarItem {
-                Button("Mark Read on Mac") {
-                    readError = nil
-                    markReadTask = Task {
-                        defer { markReadTask = nil }
-                        do { try await database.markConversationRead(thread: conversation.id) }
-                        catch is CancellationError { return }
-                        catch { readError = error.localizedDescription }
-                    }
-                }
-                .disabled(conversation.unreadCount == 0 || markReadTask != nil || !database.isReady)
-                .help("Mark all saved incoming messages in this conversation as read on this Mac. Your phone is unchanged.")
-            }
-            ToolbarItem(placement: .principal) {
-                ConversationHeader(
-                    name: contactName,
-                    phone: friendlyNumber,
-                    detailsActive: showDetails,
-                    onToggleDetails: toggleDetails
-                )
-            }
-        }
-        .toolbarBackground(.visible, for: .windowToolbar)
     }
 
     private var detailsTransition: AnyTransition {

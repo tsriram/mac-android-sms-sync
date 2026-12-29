@@ -20,9 +20,8 @@ selection, including across midnight. Static hard-coded 12-hour and day/month
 formatters were removed.
 
 Conversation names/previews and message bodies use semantic body/callout/caption
-fonts. Message timestamps use secondary contrast. Copy code uses a standard bordered
-button with an unconstrained label width and a larger minimum label height; the
-fixed 20-point gradient capsule and explicit copy animation were removed. Message
+fonts. Message timestamps use secondary contrast. Copy code uses a labeled inset button with prominent monospaced digits and a
+layout that stacks when horizontal space is limited. Message
 actions also have a larger label/hit area. Copy-result feedback and cancellation
 behavior remain unchanged.
 
@@ -155,3 +154,49 @@ sidebar search, menu-bar content, onboarding, Phone & Sync, and Storage. These
 renders use temporary fixture services; they do not validate live sync, persisted
 data, native toolbar focus, clipboard interaction, or VoiceOver. Keyboard and
 assistive-technology acceptance remain pending.
+
+## Mac visual redesign
+
+The reader now uses a shared adaptive teal/neutral palette, rounded contact avatars,
+selected conversation cards, a dedicated contact header, and larger message cards.
+Verification codes have an inset copy control. The phone status card, menu bar,
+and setup introduction share the same visual language. Native list selection and
+message text selection are retained.
+
+Validation: the Mac app builds and packages successfully. Synthetic SwiftUI renders
+cover the reader in light/dark appearances, its 800-point minimum width, search,
+menu-bar content, and onboarding. These fixture renders do not exercise live sync,
+clipboard interaction, keyboard traversal, or VoiceOver.
+
+Native-window follow-up: reproduced title-bar overlap with empty history. The empty
+detail now accepts a zero minimum size, preventing its ideal size from forcing the
+entire split view beyond the window bounds. Verified the loading state with native
+window chrome at 920×680 and 800×592 using fixture services.
+
+## Compact reader and unified search
+
+The sidebar now starts with a single search field. Typing shows sender/name matches
+and saved-message matches in one native selectable list; clearing restores the
+conversation list. The previous Conversations/Messages scope controls are removed.
+Selecting a sender opens its thread; selecting a message preserves the search and
+uses the existing message-location navigation. Debounce, bounded message results,
+pagination, cancellation, and storage error handling remain.
+
+The sender identity and thread actions occupy the native toolbar. Phone status is
+a toolbar popover button, separate from conversation content. The large sidebar
+branding/count, duplicate sender header, and permanent reply reminder are removed;
+message counts and the reply explanation remain in conversation details.
+
+Native-window fixture renders cover minimum-width populated, unified-search,
+no-result, and unselected-thread states. Build/package and whitespace checks pass.
+Live phone sync, VoiceOver, and clipboard interactions were not tested in this pass.
+
+## Stable reader toolbar
+
+The persistent detail container owns all sender and action toolbar items, with
+explicit IDs. Switching a thread replaces only its reader content. Sender and
+phone labels have bounded widths; details/mark-read remain present and become
+disabled when unavailable. Details state and the owned mark-read task live at the
+window level. Native fixture checks verified identical item frames across four
+sender switches at 1000 points, and identical frames/overflow membership at the
+800-point minimum. Narrow-window overflow remains native macOS behavior.

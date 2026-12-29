@@ -100,7 +100,7 @@ notarization, installation, and updates remain pending; see
 
 - **Menu bar icon**: Connection status, Open Messages, and Sync Now or Pause/Resume
 - **Full window**: Click "Open Messages" for conversations and message threads
-- **Search**: Press Command-F, then choose Conversations or Messages. Selecting a message result opens it beside the results.
+- **Search**: Press Command-F to search senders and saved messages together. Selecting a message result opens it beside the results.
 - **Settings**: Phone & Sync manages pairing and connection; Storage manages saved local history
 - **Updates**: While Android sync is enabled and both devices are connected, live change signals and periodic reconciliation keep the Mac’s SMS copy up to date. Delivery is not guaranteed to be immediate.
 

@@ -22,6 +22,7 @@ struct SettingsView: View {
                 .tabItem { Label("About", systemImage: "info.circle") }
         }
         .frame(minWidth: 620, idealWidth: 660, minHeight: 440, idealHeight: 520)
+        .tint(ReaderTheme.accent)
         .background(SettingsWindowRegistration())
         .onAppear {
             MainWindowController.shared.closePopover?()

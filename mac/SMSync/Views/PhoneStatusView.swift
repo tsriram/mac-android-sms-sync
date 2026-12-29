@@ -1,22 +1,22 @@
 import SwiftUI
 
-/// A quiet, persistent connection summary; operational details stay one click away.
 struct PhoneStatusView: View {
     @ObservedObject var viewModel: SyncViewModel
     @State private var showConnection = false
 
     var body: some View {
         Button { showConnection.toggle() } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: 12) {
                 Image(systemName: "iphone")
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(viewModel.deviceName ?? "Android phone").font(.headline).lineLimit(1)
+                    .font(.title2)
+                    .foregroundStyle(ReaderTheme.accent)
+                    .frame(width: 38, height: 44)
+                    .background(ReaderTheme.accentWash, in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(viewModel.deviceName ?? "Connect your phone").font(.headline).lineLimit(1)
                     HStack(spacing: 5) {
                         Circle().fill(viewModel.statusColor).frame(width: 6, height: 6)
-                        Text(viewModel.statusTitle).font(.callout).foregroundStyle(.secondary)
-                            .lineLimit(2)
+                        Text(viewModel.statusTitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
                     if let date = viewModel.lastSyncDate {
                         TimelineView(.periodic(from: .now, by: 30)) { _ in
@@ -27,17 +27,21 @@ struct PhoneStatusView: View {
                 }
                 Spacer(minLength: 0)
                 if viewModel.isWorking { ProgressView().controlSize(.small) }
-                Image(systemName: "chevron.up.chevron.down").foregroundStyle(.secondary)
+                else { Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary) }
             }
-            .padding(12)
-            .contentShape(Rectangle())
+            .padding(14)
+            .background(ReaderTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ReaderTheme.border, lineWidth: 0.5))
+            .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
+        .padding(16)
         .help("Connection details and sync controls")
         .accessibilityElement(children: .combine)
         .accessibilityHint("Show connection details and sync controls")
         .popover(isPresented: $showConnection) {
-            PhoneConnectionView(viewModel: viewModel).padding(16).frame(width: 340)
+            PhoneConnectionView(viewModel: viewModel).padding(20).frame(width: 340)
+                .tint(ReaderTheme.accent)
         }
     }
 }

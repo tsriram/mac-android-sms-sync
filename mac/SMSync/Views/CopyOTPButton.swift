@@ -14,13 +14,20 @@ struct CopyOTPButton: View {
             copyFailed = !copied
             copyRevision += 1
         } label: {
-            Label(copied ? "Copied" : copyFailed ? "Try Again" : "Copy code · \(otp)",
-                  systemImage: copied ? "checkmark" : "doc.on.doc")
-                .font(.callout)
-                .frame(minHeight: 28)
+            VStack(alignment: .leading, spacing: 9) {
+                Text("VERIFICATION CODE")
+                    .font(.caption.bold()).tracking(1.2).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 20) { code; Spacer(minLength: 8); copyLabel }
+                    VStack(alignment: .leading, spacing: 10) { code; copyLabel }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(ReaderTheme.accentWash, in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
         }
-        .buttonStyle(.bordered)
-        .controlSize(.regular)
+        .buttonStyle(.plain)
         .help(copyFailed ? "Could not copy the code. Try again." : "Copy verification code")
         .accessibilityLabel("Copy verification code \(otp)")
         .accessibilityInputLabels(["Copy code", "Copy verification code"])
@@ -41,4 +48,19 @@ struct CopyOTPButton: View {
             copyFailed = false
         }
     }
+
+    private var code: some View {
+        Text(otp).font(.title.bold().monospaced()).tracking(3)
+            .foregroundStyle(ReaderTheme.accent)
+            .fixedSize()
+    }
+
+    private var copyLabel: some View {
+        Label(copied ? "Copied" : copyFailed ? "Try again" : "Copy code",
+              systemImage: copied ? "checkmark" : "doc.on.doc")
+            .font(.callout.bold())
+            .foregroundStyle(ReaderTheme.accent)
+            .fixedSize()
+    }
+
 }

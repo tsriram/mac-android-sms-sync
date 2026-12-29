@@ -5,7 +5,7 @@ struct MessageGroupView: View {
     let highlightedID: Int64?
 
     var body: some View {
-        VStack(alignment: group.isOutgoing ? .trailing : .leading, spacing: 2) {
+        VStack(alignment: group.isOutgoing ? .trailing : .leading, spacing: 6) {
             ForEach(group.messages) { message in
                 MessageBubbleRow(message: message, isOutgoing: group.isOutgoing)
                     .background(message.id == highlightedID ? Color.accentColor.opacity(0.12) : .clear,
@@ -18,7 +18,11 @@ struct MessageGroupView: View {
                     }
             }
 
-            Text(group.date, style: .time)
+            HStack(spacing: 5) {
+                Text(group.isOutgoing ? "Sent from phone" : "Received")
+                Text("·")
+                Text(group.date, style: .time)
+            }
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 6)

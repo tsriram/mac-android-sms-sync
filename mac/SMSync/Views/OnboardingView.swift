@@ -12,25 +12,29 @@ struct OnboardingView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    Label("SMSync", systemImage: "message.fill")
-                        .font(.title2.bold()).foregroundStyle(Color.accentColor)
-                    Text(stepLabel).font(.callout).foregroundStyle(.secondary)
-                    Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                    StorageStatusView(viewModel: viewModel)
-                    PairingSuccessView(viewModel: viewModel)
-                    if viewModel.pairedDeviceID != nil {
-                        importStatus
-                    } else if viewModel.setupSearchStarted {
-                        phoneSelection
-                    } else {
-                        introduction
+            HStack(spacing: 0) {
+                ScrollView { SetupWelcomePanel() }
+                    .frame(width: 280)
+                    .background(ReaderTheme.outgoing)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        Text(stepLabel).font(.callout).foregroundStyle(.secondary)
+                        Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+                        StorageStatusView(viewModel: viewModel)
+                        PairingSuccessView(viewModel: viewModel)
+                        if viewModel.pairedDeviceID != nil {
+                            importStatus
+                        } else if viewModel.setupSearchStarted {
+                            phoneSelection
+                        } else {
+                            introduction
+                        }
                     }
+                    .frame(maxWidth: 640, alignment: .leading)
+                    .padding(32)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 640, alignment: .leading)
-                .padding(32)
-                .frame(maxWidth: .infinity)
+                .background(ReaderTheme.canvas)
             }
             Divider()
             HStack {
@@ -44,6 +48,8 @@ struct OnboardingView: View {
             }.padding(20)
         }
         .frame(minWidth: 800, minHeight: 540)
+        .background(ReaderTheme.surface)
+        .tint(ReaderTheme.accent)
     }
 
     private var title: String {

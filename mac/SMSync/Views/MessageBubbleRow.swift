@@ -19,11 +19,11 @@ struct MessageBubbleRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if isOutgoing { Spacer(minLength: 64) }
+            if isOutgoing { Spacer(minLength: 36) }
 
             bubble
 
-            if !isOutgoing { Spacer(minLength: 64) }
+            if !isOutgoing { Spacer(minLength: 36) }
         }
         .padding(.vertical, 4)
         .task(id: message.body) {
@@ -53,39 +53,43 @@ struct MessageBubbleRow: View {
     }
 
     private var bubble: some View {
-        VStack(alignment: isOutgoing ? .trailing : .leading, spacing: 5) {
-            HStack(alignment: .bottom, spacing: 4) {
+        HStack(alignment: .bottom, spacing: 8) {
+            VStack(alignment: .leading, spacing: 16) {
                 Text(currentContent?.text ?? AttributedString(message.body))
                     .textSelection(.enabled)
-                    .tint(isOutgoing ? .white : .accentColor)
+                    .tint(isOutgoing ? .white : ReaderTheme.accent)
                     .contextMenu { messageActions }
-                    .font(.body)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(RoundedRectangle(cornerRadius: 14).fill(isOutgoing ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary)))
-                    .foregroundStyle(isOutgoing ? .white : .primary)
+                    .font(.title3)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(isOutgoing ? Color.white : Color.primary)
 
-                Menu { messageActions } label: {
-                    Label("Message actions", systemImage: "ellipsis")
-                        .frame(minWidth: 24, minHeight: 28)
-                        .contentShape(Rectangle())
+                if let otp { CopyOTPButton(otp: otp) }
+                if let copyFeedback {
+                    Text(copyFeedback).font(.callout)
+                        .foregroundStyle(isOutgoing ? Color.white : Color.secondary)
                 }
-                .labelStyle(.iconOnly)
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("Copy this message or open and copy its web links")
             }
-            if otp != nil || copyFeedback != nil {
-                HStack(spacing: 8) {
-                    if let copyFeedback {
-                        Text(copyFeedback).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if let otp { CopyOTPButton(otp: otp) }
-                }
-                .padding(isOutgoing ? .trailing : .leading, isOutgoing ? 28 : 12)
+            .padding(18)
+            .background(isOutgoing ? ReaderTheme.outgoing : ReaderTheme.surface,
+                        in: RoundedRectangle(cornerRadius: ReaderTheme.corner))
+            .overlay(RoundedRectangle(cornerRadius: ReaderTheme.corner)
+                .strokeBorder(isOutgoing ? Color.clear : ReaderTheme.border, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.025), radius: 6, y: 2)
+
+            Menu { messageActions } label: {
+                Label("Message actions", systemImage: "ellipsis")
+                    .frame(minWidth: 24, minHeight: 28)
+                    .contentShape(Rectangle())
             }
+            .labelStyle(.iconOnly)
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .foregroundStyle(.secondary)
+            .fixedSize()
+            .help("Copy this message or open and copy its web links")
         }
+        .frame(maxWidth: 540, alignment: isOutgoing ? .trailing : .leading)
     }
 
     @ViewBuilder private var messageActions: some View {

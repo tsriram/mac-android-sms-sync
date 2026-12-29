@@ -12,11 +12,20 @@ struct ConversationListView: View {
             TimelineView(.periodic(from: .now, by: 60)) { timeline in
                 List(selection: $selectedThreadHash) {
                     ForEach(filteredConversations) { conversation in
-                        ConversationRow(conversation: conversation, now: timeline.date, pairedDeviceID: pairedDeviceID)
+                        ConversationRow(conversation: conversation, now: timeline.date, pairedDeviceID: pairedDeviceID, isSelected: selectedThreadHash == conversation.id)
+                            .equatable()
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 4)
+                            .background { ReaderTheme.sidebar.padding(.horizontal, -20) }
                             .tag(conversation.id)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
+                            .listRowBackground(Color.clear)
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .background(ReaderTheme.sidebar)
                 .accessibilityLabel("Conversations")
                 .overlay {
                     if !searchText.isEmpty && filteredConversations.isEmpty {

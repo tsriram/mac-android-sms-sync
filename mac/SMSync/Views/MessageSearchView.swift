@@ -3,6 +3,7 @@ import SwiftUI
 struct MessageSearchView: View {
     @Binding var query: String
     let pairedDeviceID: String?
+    let openConversation: (Conversation) -> Void
     let open: (SMSDatabase.SearchHit) -> Bool
     @ObservedObject private var database = SMSDatabase.shared
     @ObservedObject private var contacts = ContactResolver.shared
@@ -24,54 +25,70 @@ struct MessageSearchView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Group {
-                if !database.isReady {
-                    searchState("Saved history is unavailable", symbol: "exclamationmark.triangle",
-                        detail: "Use the storage recovery controls above to reopen your history.")
-                } else if let error {
-                    VStack(spacing: 12) {
-                        searchState("Search needs attention", symbol: "exclamationmark.triangle", detail: error)
-                        Button("Retry Search") { retry += 1 }
+            List(selection: $selectedHitID) {
+                if !matchingConversations.isEmpty {
+                    Section("People & numbers") {
+                        ForEach(matchingConversations) { conversation in
+                            HStack(spacing: 8) {
+                                AvatarView(name: contacts.displayName(for: conversation.contactName, deviceID: conversation.deviceID), size: 28)
+                                Text(contacts.displayName(for: conversation.contactName, deviceID: conversation.deviceID))
+                                    .font(.headline).lineLimit(1)
+                            }
+                            .padding(.vertical, 6)
+                            .tag("conversation:" + conversation.id)
+                            .accessibilityHint("Select to open this conversation")
+                        }
                     }
-                } else if loading {
-                    ProgressView("Searching saved history…")
-                } else if needle.isEmpty {
-                    searchState("Find a saved message", symbol: "magnifyingglass",
-                        detail: "Enter a phrase, verification code, or phone number. You can search while your phone is offline.")
-                } else if hits.isEmpty {
-                    searchState("No matching messages", symbol: "magnifyingglass",
-                        detail: cursors.isEmpty
-                            ? "Try a shorter phrase or part of a phone number. Only SMS already saved on this Mac can appear."
-                            : "There are no matches on this page. Go back to the previous results or change your search.")
-                } else {
-                    List(selection: $selectedHitID) {
+                }
+                Section("Messages") {
+                    if !database.isReady {
+                        searchState("Saved history is unavailable", symbol: "exclamationmark.triangle",
+                            detail: "Use the storage recovery controls to reopen your history.")
+                    } else if let error {
+                        VStack(spacing: 8) {
+                            Text(error).font(.callout)
+                            Button("Retry Search") { retry += 1 }
+                        }.padding(.vertical, 8)
+                    } else if loading {
+                        ProgressView("Searching saved history…").controlSize(.small).padding(.vertical, 8)
+                    } else if hits.isEmpty {
+                        searchState("No matching messages", symbol: "magnifyingglass",
+                            detail: "Try another phrase, number, or verification code.")
+                    } else {
                         ForEach(hits) { hit in
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(contacts.displayName(for: hit.address, deviceID: hit.cursor.deviceID)).font(.headline)
                                 Text(hit.cursor.date.formatted(date: .abbreviated, time: .shortened))
                                     .font(.caption).foregroundStyle(.secondary)
-                                Text(hit.snippet).lineLimit(4).multilineTextAlignment(.leading)
-                                Text(hit.cursor.deviceID.hasPrefix("archive:") ? "Archived history" : hit.cursor.deviceID == pairedDeviceID ? "Paired phone" : "Previously paired phone")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                Text(hit.snippet).lineLimit(3).multilineTextAlignment(.leading)
+                                if hit.cursor.deviceID != pairedDeviceID {
+                                    Text(hit.cursor.deviceID.hasPrefix("archive:") ? "Archived history" : "Previously paired phone")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 6)
-                            .contentShape(Rectangle())
-                            .tag(hit.id)
+                            .padding(.vertical, 8)
+                            .tag("message:" + hit.id)
                             .onTapGesture(count: 2) { openResult(hit) }
                             .accessibilityElement(children: .combine)
                             .accessibilityHint("Select to read this result in its conversation")
                             .accessibilityAction(named: Text("Open Message")) { openResult(hit) }
                         }
                     }
-                    .listStyle(.inset)
-                    .accessibilityLabel("Matching messages")
-                    .onChange(of: selectedHitID) { id in
-                        if let hit = hits.first(where: { $0.id == id }) { openResult(hit) }
-                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background(ReaderTheme.sidebar)
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .accessibilityLabel("Search results")
+            .onChange(of: selectedHitID) { id in
+                if let conversation = matchingConversations.first(where: { "conversation:" + $0.id == id }) {
+                    openConversation(conversation)
+                } else if let hit = hits.first(where: { "message:" + $0.id == id }) {
+                    openResult(hit)
+                }
+            }
 
             if !hits.isEmpty || showPagination {
                 Divider()
@@ -112,6 +129,15 @@ struct MessageSearchView: View {
         }
     }
 
+    private var matchingConversations: [Conversation] {
+        guard !needle.isEmpty else { return [] }
+        return database.conversations.filter {
+            contacts.displayName(for: $0.contactName, deviceID: $0.deviceID)
+                .localizedCaseInsensitiveContains(needle)
+                || $0.contactName.localizedCaseInsensitiveContains(needle)
+        }
+    }
+
     private func resetResults() {
         cursors.removeAll()
         hits = []
@@ -126,13 +152,13 @@ struct MessageSearchView: View {
     }
 
     private func searchState(_ title: String, symbol: String, detail: String) -> some View {
-        VStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 28)).foregroundStyle(.secondary).accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: symbol).font(.body).foregroundStyle(.secondary).accessibilityHidden(true)
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             Text(detail).font(.callout).foregroundStyle(.secondary)
-                .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: 380)
-        }.padding(16)
+        }.padding(.vertical, 8)
     }
 
     private var showPagination: Bool {
@@ -152,7 +178,7 @@ struct MessageSearchView: View {
     private var pageSummary: some View {
         Text(loading ? "Loading results…" : showPagination
              ? "Page \((cursors.count + 1).formatted()) · \(hits.count.formatted()) on this page"
-             : "\(hits.count.formatted()) matching messages")
+             : hits.count == 1 ? "1 matching message" : "\(hits.count.formatted()) matching messages")
             .font(.caption).foregroundStyle(.secondary)
     }
 
