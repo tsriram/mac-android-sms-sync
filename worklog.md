@@ -445,3 +445,11 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - The coordinator test no longer browses the real network, where a nearby phone could change its result.
 - Validation: Android unit tests, lint, and the device test passed, and all six Mac scripts passed. The Mac app links. On an API 37 emulator, grouping keys, the Mac list, and removing one Mac worked. The real Mac thread view was rendered with a temporary database to check search centering, labels, and marking read.
 - Not verified: delivered macOS alerts, the Copy Code button, and the menu bar count in the running app; a real draft or failed text on a phone; Macs paired before this change, which appear as Unnamed Mac.
+
+## 2026-12-29 — Add CI and large-history tests
+
+- Completed item 22. GitHub builds and tests both apps on every push: Android unit tests and lint, device tests on API 26 and 36, all Mac scripts, and a universal Mac app kept for seven days as a test build.
+- Added a 50,000-message mode to `mac/test-coordinator.sh` and `SmsReaderTest` for the phone's queries, including drafts.
+- Fixed a failure the new test found: more than about 1,000 conversations changing at once stopped sync with a storage error.
+- Validation: every check passed locally and on GitHub. The 50,000-message import took 5 seconds locally and 8 on GitHub, over loopback.
+- Not verified: a large history on a physical phone over Wi-Fi. GitHub sometimes has no Mac machine free, which fails a run without a code problem; rerun it.
