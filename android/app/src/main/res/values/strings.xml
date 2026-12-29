@@ -14,12 +14,12 @@
     <string name="status_client_connected">Server: Client connected</string>
     <string name="status_synced">Server: Synced</string>
     <string name="status_failed">Server: Failed to start</string>
-    <string name="contact_region_not_set">Contact number country: Not set</string>
-    <string name="contact_region_selected">Contact number country: %1$s</string>
-    <string name="contact_region_help">Choose the country used by numbers without a country code. This helps your Mac match contact names. For contacts from other countries, save the full international number.</string>
+    <string name="contact_region_not_set">Country for local numbers: Automatic</string>
+    <string name="contact_region_selected">Country for local numbers: %1$s</string>
+    <string name="contact_region_help">Used for numbers without a country code, to match contact names and keep each person in one conversation. Automatic uses your SIM’s country. For contacts from other countries, save the full international number.</string>
     <string name="contact_region_title">Country for local numbers</string>
-    <string name="contact_region_none">Not set — exact numbers only</string>
-    <string name="contact_region_saved">Country saved. Choose Sync Now on your Mac to refresh names.</string>
+    <string name="contact_region_none">Automatic — use my SIM’s country</string>
+    <string name="contact_region_saved">Country saved. Pause and start sync, then choose Sync Now on your Mac.</string>
     <string name="setup_subtitle">Read your Android SMS on your Mac</string>
     <string name="setup_sms_step">1. Allow SMS access</string>
     <string name="setup_start_step">2. Start sync on this phone</string>
@@ -95,4 +95,16 @@
     <string name="stopped_title">Your Mac isn’t getting new texts</string>
     <string name="stopped_no_access">SMSync no longer has SMS access. Open SMSync to allow it and resume sync.</string>
     <string name="stopped_by_android">Android stopped SMSync in the background. Open SMSync to resume sync.</string>
+    <string name="paired_macs_open">Paired Macs…</string>
+    <string name="paired_macs_title">Paired Macs</string>
+    <string name="paired_macs_none">No Mac is paired with this phone.</string>
+    <string name="paired_macs_close">Close</string>
+    <string name="paired_mac_unnamed">Unnamed Mac</string>
+    <string name="paired_mac_seen">Last connected %1$s</string>
+    <string name="paired_mac_paired">Paired %1$s, not connected since</string>
+    <string name="paired_mac_unknown">Not connected recently</string>
+    <string name="revoke_mac_title">Remove %1$s?</string>
+    <string name="revoke_mac_message">This Mac loses access immediately. Other paired Macs keep theirs. Messages already stored on the Mac are not deleted.</string>
+    <string name="revoke_mac_confirm">Remove</string>
+    <string name="revoke_mac_success">Mac removed.</string>
 </resources>

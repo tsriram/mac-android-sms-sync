@@ -10,6 +10,9 @@ import java.util.UUID
 class AuthManager(private val prefs: SharedPreferences) {
     companion object {
         private const val PREF_TOKEN_HASHES = "paired_token_hashes_v2"
+        private const val PREF_MACS = "paired_macs_v1"
+        private const val SEEN_INTERVAL_MS = 600_000L
+        private const val MAC_NAME_CHARS = 64
         private const val PREF_CURRENT_PIN = "current_pin"
         private const val PREF_PIN_EXPIRY = "pin_expiry"
         private const val PREF_PIN_DEADLINE = "pin_monotonic_deadline"
@@ -20,6 +23,39 @@ class AuthManager(private val prefs: SharedPreferences) {
         private const val MAX_PIN_ATTEMPTS = 5
         private val lock = Any()
         private val TOKEN_PATTERN = Regex("[0-9a-f]{64}")
+    }
+
+    /** [id] is the stored credential hash; it identifies a pairing but cannot be used to connect. */
+    data class PairedMac(val id: String, val name: String?, val pairedAt: Long?, val seenAt: Long?)
+
+    private fun details(): org.json.JSONObject =
+        runCatching { org.json.JSONObject(prefs.getString(PREF_MACS, null) ?: "{}") }.getOrElse { org.json.JSONObject() }
+
+    fun pairedMacs(): List<PairedMac> = synchronized(lock) {
+        val details = details()
+        prefs.getStringSet(PREF_TOKEN_HASHES, emptySet())!!.map { id ->
+            val mac = details.optJSONObject(id)
+            PairedMac(id, mac?.optString("name")?.ifBlank { null },
+                mac?.optLong("pairedAt")?.takeIf { it > 0 }, mac?.optLong("seenAt")?.takeIf { it > 0 })
+        }.sortedByDescending { it.seenAt ?: it.pairedAt ?: 0 }
+    }
+
+    /** For display only, so it is saved rarely and a lost write does not matter. */
+    fun noteSeen(header: String?) = synchronized(lock) {
+        if (!isAuthorized(header)) return@synchronized
+        val id = hash(header!!.substringAfter(' '))
+        val details = details()
+        val mac = details.optJSONObject(id) ?: org.json.JSONObject()
+        val now = System.currentTimeMillis()
+        if (now - mac.optLong("seenAt") in 0 until SEEN_INTERVAL_MS) return@synchronized
+        prefs.edit().putString(PREF_MACS, details.put(id, mac.put("seenAt", now)).toString()).apply()
+    }
+
+    fun revokeMac(id: String) = synchronized(lock) {
+        val hashes = prefs.getStringSet(PREF_TOKEN_HASHES, emptySet())!!.toMutableSet()
+        if (!hashes.remove(id)) return@synchronized
+        persist(prefs.edit().putStringSet(PREF_TOKEN_HASHES, hashes)
+            .putString(PREF_MACS, details().apply { remove(id) }.toString()))
     }
 
     private val secureRandom = SecureRandom()
@@ -57,7 +93,7 @@ class AuthManager(private val prefs: SharedPreferences) {
 
     // Consuming a PIN and registering its credential must be one atomic operation.
     // Only hashes are stored on the phone; legacy unregistered tokens are rejected.
-    fun pair(pin: String): String? = synchronized(lock) {
+    fun pair(pin: String, macName: String? = null): String? = synchronized(lock) {
         val storedPin = getActivePin() ?: return@synchronized null
         val attempts = prefs.getInt(PREF_PIN_ATTEMPTS, 0) + 1
         if (!MessageDigest.isEqual(storedPin.toByteArray(Charsets.UTF_8), pin.toByteArray(Charsets.UTF_8))) {
@@ -69,7 +105,10 @@ class AuthManager(private val prefs: SharedPreferences) {
         val token = bytes.joinToString("") { "%02x".format(it) }
         val hashes = prefs.getStringSet(PREF_TOKEN_HASHES, emptySet())!!.toMutableSet()
         hashes.add(hash(token))
+        val mac = org.json.JSONObject().put("pairedAt", System.currentTimeMillis())
+        macName?.filter { !it.isISOControl() }?.trim()?.take(MAC_NAME_CHARS)?.ifBlank { null }?.let { mac.put("name", it) }
         persist(prefs.edit()
+            .putString(PREF_MACS, details().put(hash(token), mac).toString())
             .putStringSet(PREF_TOKEN_HASHES, hashes)
             .remove(PREF_CURRENT_PIN)
             .remove(PREF_PIN_EXPIRY)
@@ -103,13 +142,11 @@ class AuthManager(private val prefs: SharedPreferences) {
 
     fun revoke(header: String?) = synchronized(lock) {
         if (!isAuthorized(header)) return@synchronized
-        val hashes = prefs.getStringSet(PREF_TOKEN_HASHES, emptySet())!!.toMutableSet()
-        hashes.remove(hash(header!!.substringAfter(' ')))
-        persist(prefs.edit().putStringSet(PREF_TOKEN_HASHES, hashes))
+        revokeMac(hash(header!!.substringAfter(' ')))
     }
 
     fun revokeAll() = synchronized(lock) {
-        persist(prefs.edit().remove(PREF_TOKEN_HASHES).remove(PREF_CURRENT_PIN)
+        persist(prefs.edit().remove(PREF_TOKEN_HASHES).remove(PREF_MACS).remove(PREF_CURRENT_PIN)
             .remove(PREF_PIN_EXPIRY).remove(PREF_PIN_DEADLINE).remove(PREF_PIN_PROCESS).remove(PREF_PIN_ATTEMPTS))
     }
 

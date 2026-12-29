@@ -504,7 +504,7 @@
             style="@style/Widget.MaterialComponents.Button.OutlinedButton"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/remove_paired_macs" />
+            android:text="@string/paired_macs_open" />
 
         <TextView
             android:id="@+id/tv_footer"

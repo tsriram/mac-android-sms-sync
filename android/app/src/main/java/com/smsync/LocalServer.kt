@@ -20,7 +20,9 @@ class LocalServer(
     private val hasContactsAccess: () -> Boolean = { true },
     private val onSmsAccessLost: () -> Unit = {},
     private val codesDelayed: () -> Boolean = { false },
-    private val onLastMacUnpaired: () -> Unit = {}
+    private val onLastMacUnpaired: () -> Unit = {},
+    private val numberRegion: String? = null,
+    private val conversationKey: (String) -> String? = { null }
 ) : NanoWSD(hostname, 8484) {
 
     private val historyEpoch = java.util.UUID.randomUUID().toString()
@@ -116,7 +118,10 @@ class LocalServer(
             }
             val form = String(body, Charsets.US_ASCII)
             if (!Regex("pin=[0-9]{6}").matches(form)) return jsonResponse(JSONObject().put("error", "Invalid PIN format"), Response.Status.BAD_REQUEST)
-            return handlePair(mapOf("pin" to form.substring(4)))
+            // Optional and untrusted: shown only in this phone's list of paired Macs.
+            val name = session.headers["x-smsync-mac-name"]?.takeIf { it.length <= 768 }
+                ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
+            return handlePair(mapOf("pin" to form.substring(4)), name)
         }
 
         if (uri !in setOf("/api/info", "/api/recent", "/api/sync", "/api/sms", "/api/contacts", "/api/unpair", "/ws")) {
@@ -126,6 +131,7 @@ class LocalServer(
             return jsonResponse(JSONObject().put("error", "Pair this Mac with the phone to continue"), Response.Status.UNAUTHORIZED)
                 .also { it.addHeader("WWW-Authenticate", "Bearer") }
         }
+        authManager.noteSeen(session.headers["authorization"])
         if (uri == "/api/unpair") {
             if (session.method != Method.POST) {
                 return jsonResponse(JSONObject().put("error", "Use POST"), Response.Status.METHOD_NOT_ALLOWED)
@@ -172,6 +178,8 @@ class LocalServer(
             // Visibility changes without a provider change, so it is part of the revision above.
             put("codesDelayed", delayed)
             put("recentPreview", true)
+            // Conversation keys depend on it, so a change makes the Mac check its whole copy.
+            numberRegion?.let { put("numberRegion", it) }
             put("version", "2.0")
             put("syncProtocol", 2)
         }
@@ -189,13 +197,13 @@ class LocalServer(
         })
     }
 
-    private fun handlePair(params: Map<String, String>): NanoHTTPD.Response {
+    private fun handlePair(params: Map<String, String>, macName: String?): NanoHTTPD.Response {
         val pin = params["pin"] ?: return jsonResponse(
             JSONObject().apply { put("paired", false); put("error", "Missing pin") },
             Response.Status.BAD_REQUEST
         )
 
-        val deviceToken = authManager.pair(pin)
+        val deviceToken = authManager.pair(pin, macName)
         if (deviceToken != null) {
             val json = JSONObject().apply {
                 put("paired", true)
@@ -283,7 +291,16 @@ class LocalServer(
             put("id", msg.id); put("address", ProtocolLimits.clip(msg.address, ProtocolLimits.ADDRESS_CHARS))
             put("body", ProtocolLimits.body(msg.body))
             put("date", ProtocolLimits.date(msg.date)); put("type", ProtocolLimits.type(msg.type)); put("read", msg.read)
+            keyFor(msg.address)?.let { put("key", it) }
         }
+    }
+
+    // A history repeats few addresses, and parsing one is far slower than looking it up.
+    private val keys = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun keyFor(address: String): String? {
+        if (address.length > ProtocolLimits.ADDRESS_CHARS) return null
+        if (keys.size > 5_000) keys.clear()
+        return keys.getOrPut(address) { conversationKey(address) ?: "" }.ifEmpty { null }
     }
 
     /** The longest prefix whose encoded rows stay within the response limit. */

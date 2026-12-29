@@ -144,6 +144,36 @@ class ActivityWorkModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private val macValues = MutableLiveData<List<AuthManager.PairedMac>?>(null)
+    /** Set when a requested list is ready to show. */
+    val pairedMacs: LiveData<List<AuthManager.PairedMac>?> = macValues
+    fun consumePairedMacs() { macValues.value = null }
+
+    fun loadPairedMacs() {
+        if (cleared) return
+        securityWorker.execute {
+            val macs = AuthManager(app.getSharedPreferences("smsync_prefs", 0)).pairedMacs()
+            main.post { if (!cleared) macValues.value = macs }
+        }
+    }
+
+    fun revokeMac(id: String) {
+        if (cleared || securityValues.value?.busy == true) return
+        val state = securityValues.value ?: SecurityState()
+        securityWorker.execute {
+            val result = runCatching {
+                val auth = AuthManager(app.getSharedPreferences("smsync_prefs", 0))
+                auth.revokeMac(id)
+                SmsSyncService.disconnectRemovedMacs()
+                if (!auth.hasPairedMacs()) CompanionAccess.forget(app)
+            }
+            main.post {
+                if (!cleared) securityValues.value = (securityValues.value ?: state).copy(message =
+                    if (result.isSuccess) R.string.revoke_mac_success else R.string.revoke_macs_failed)
+            }
+        }
+    }
+
     fun revokeAll() {
         if (cleared || securityValues.value?.busy == true) return
         pairingRevision++

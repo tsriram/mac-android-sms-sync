@@ -52,6 +52,8 @@ class SmsSyncService : Service() {
             private set
         @Volatile private var liveServer: LocalServer? = null
 
+        fun disconnectRemovedMacs() = worker.execute { liveServer?.closeRevokedClients() }
+
         /** Tell connected Macs to check again when visibility changes without a provider change. */
         fun announceChange() = worker.execute { liveServer?.broadcastSyncRequired() }
     }
@@ -183,9 +185,8 @@ class SmsSyncService : Service() {
         try {
             if (!hasSmsAccess()) throw SecurityException("SMS permission missing")
             val reader = SmsReader(contentResolver)
-            val server = LocalServer(reader, ContactReader(contentResolver) {
-                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString("contact_number_region", null)
-            },
+            val region = ContactNumberAliases.region(this) // Fixed for this session so keys stay consistent.
+            val server = LocalServer(reader, ContactReader(contentResolver) { ContactNumberAliases.region(this) },
                 AuthManager(getSharedPreferences(PREFS_NAME, MODE_PRIVATE)),
                 onClientConnected = { connectionChanged(ticket) },
                 onClientDisconnected = { connectionChanged(ticket) },
@@ -204,7 +205,9 @@ class SmsSyncService : Service() {
                     if (isCurrent(ticket)) finish("SMS access was removed. Allow access to resume.", R.string.stopped_no_access)
                 } },
                 codesDelayed = { CompanionAccess.canRequest(this) && CompanionAccess.codesDelayed(this) },
-                onLastMacUnpaired = { CompanionAccess.forget(this) })
+                onLastMacUnpaired = { CompanionAccess.forget(this) },
+                numberRegion = region,
+                conversationKey = { address -> ContactNumberAliases.conversationKey(address, region) })
             val resources = Session(server)
             session = resources // Capture partial initialization for rollback.
             if (!isCurrent(ticket)) { closeSession(); return }

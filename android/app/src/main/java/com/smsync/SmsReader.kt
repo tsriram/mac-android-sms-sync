@@ -7,6 +7,11 @@ import com.smsync.models.SmsMessage
 
 class SmsReader(private val contentResolver: ContentResolver) {
 
+    private companion object {
+        // An unsent draft is not a message yet; once sent, it appears as an ordinary change.
+        const val NOT_DRAFT = "(${Telephony.Sms.TYPE} IS NULL OR ${Telephony.Sms.TYPE} != ${SmsMessage.TYPE_DRAFT})"
+    }
+
     data class SyncPage(val messages: List<SmsMessage>, val upper: Long, val next: Long, val hasMore: Boolean)
 
     // Each successful page is authoritative for (after, next]. The upper bound
@@ -21,7 +26,7 @@ class SmsReader(private val contentResolver: ContentResolver) {
         val projection = arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY,
             Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.READ)
         val arguments = android.os.Bundle().apply {
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${Telephony.Sms._ID} > ? AND ${Telephony.Sms._ID} <= ?")
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${Telephony.Sms._ID} > ? AND ${Telephony.Sms._ID} <= ? AND $NOT_DRAFT")
             putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(after.toString(), boundary.toString()))
             putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${Telephony.Sms._ID} ASC")
             putInt(ContentResolver.QUERY_ARG_LIMIT, limit + 1)
@@ -47,6 +52,7 @@ class SmsReader(private val contentResolver: ContentResolver) {
         val projection = arrayOf(Telephony.Sms._ID, Telephony.Sms.ADDRESS, Telephony.Sms.BODY,
             Telephony.Sms.DATE, Telephony.Sms.TYPE, Telephony.Sms.READ)
         val arguments = android.os.Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, NOT_DRAFT)
             putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${Telephony.Sms.DATE} DESC, ${Telephony.Sms._ID} DESC")
             putInt(ContentResolver.QUERY_ARG_LIMIT, 200)
         }
@@ -77,7 +83,7 @@ class SmsReader(private val contentResolver: ContentResolver) {
         val cursor: Cursor? = contentResolver.query(
             uri,
             projection,
-            null,
+            NOT_DRAFT,
             null,
             "${Telephony.Sms.DATE} DESC"
         ) ?: throw java.io.IOException("SMS provider unavailable")
@@ -106,7 +112,7 @@ class SmsReader(private val contentResolver: ContentResolver) {
         val cursor: Cursor? = contentResolver.query(
             uri,
             arrayOf(Telephony.Sms._ID),
-            null,
+            NOT_DRAFT,
             null,
             null
         )

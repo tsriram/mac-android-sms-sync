@@ -146,17 +146,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         findViewById<Button>(R.id.btn_allow_codes).setOnClickListener { requestCodeAccess() }
-        findViewById<Button>(R.id.btn_revoke_devices).setOnClickListener {
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(R.string.revoke_macs_title)
-                .setMessage(R.string.revoke_macs_message)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.revoke_macs_confirm) { _, _ ->
-                    SyncRestart.setWanted(this, false)
-                    stopService(Intent(this, SmsSyncService::class.java))
-                    work.revokeAll()
-                }.show()
-        }
+        findViewById<Button>(R.id.btn_revoke_devices).setOnClickListener { work.loadPairedMacs() }
         work = androidx.lifecycle.ViewModelProvider(this)[ActivityWorkModel::class.java]
         work.counts.observe(this) { counts ->
             tvSmsCount.text = counts.sms?.let { formatCount(it) } ?: getString(R.string.count_unknown)
@@ -173,8 +163,48 @@ class MainActivity : AppCompatActivity() {
                 work.consumeMessage()
             }
         }
+        work.pairedMacs.observe(this) { macs ->
+            if (macs != null) { work.consumePairedMacs(); showPairedMacs(macs) }
+        }
         registerStatusReceiver()
         refreshStatusUi()
+    }
+
+    private fun showPairedMacs(macs: List<AuthManager.PairedMac>) {
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.paired_macs_title)
+            .setNegativeButton(R.string.paired_macs_close, null)
+        if (macs.isEmpty()) {
+            dialog.setMessage(R.string.paired_macs_none).show()
+            return
+        }
+        fun date(at: Long) = android.text.format.DateUtils.getRelativeTimeSpanString(at,
+            System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+        fun name(mac: AuthManager.PairedMac) = mac.name ?: getString(R.string.paired_mac_unnamed)
+        val rows = macs.map { mac ->
+            name(mac) + "\n" + (mac.seenAt?.let { getString(R.string.paired_mac_seen, date(it)) }
+                ?: mac.pairedAt?.let { getString(R.string.paired_mac_paired, date(it)) }
+                ?: getString(R.string.paired_mac_unknown))
+        }
+        dialog.setItems(rows.toTypedArray()) { _, index ->
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(getString(R.string.revoke_mac_title, name(macs[index])))
+                .setMessage(R.string.revoke_mac_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.revoke_mac_confirm) { _, _ -> work.revokeMac(macs[index].id) }
+                .show()
+        }.setNeutralButton(R.string.remove_paired_macs) { _, _ -> confirmRemoveAll() }.show()
+    }
+
+    private fun confirmRemoveAll() {
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.revoke_macs_title)
+            .setMessage(R.string.revoke_macs_message)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.revoke_macs_confirm) { _, _ ->
+                SyncRestart.setWanted(this, false)
+                stopService(Intent(this, SmsSyncService::class.java))
+                work.revokeAll()
+            }.show()
     }
 
     override fun onStart() {

@@ -33,6 +33,30 @@ class AuthManagerTest {
         assertNull(restored.pair(unusedPin))
     }
 
+    @Test fun macsAreListedAndRemovedOneAtATime() {
+        val prefs = MemoryPreferences()
+        val auth = AuthManager(prefs)
+        val desk = auth.pair(auth.generatePin(), "  Desk\u0000 Mac ")!!
+        val other = auth.pair(auth.generatePin())!!
+        auth.noteSeen("Bearer $desk")
+        val macs = AuthManager(prefs).pairedMacs()
+        assertEquals(listOf("Desk Mac", null), macs.map { it.name })
+        assertNotNull(macs[0].seenAt); assertNull(macs[1].seenAt)
+        auth.revokeMac(macs[0].id)
+        assertFalse(auth.isAuthorized("Bearer $desk"))
+        assertTrue(auth.isAuthorized("Bearer $other"))
+        assertEquals(1, auth.pairedMacs().size)
+        auth.revoke("Bearer $other")
+        assertTrue(auth.pairedMacs().isEmpty())
+    }
+
+    @Test fun oneNumberHasOneConversationKey() {
+        val spellings = listOf("(650) 253-0000", "6502530000", "+1 650-253-0000", "+16502530000")
+        assertEquals(setOf("+16502530000"), spellings.map { ContactNumberAliases.conversationKey(it, "US") }.toSet())
+        for (sender in listOf("AX-HDFCBK", "72645", "Google", "")) assertNull(ContactNumberAliases.conversationKey(sender, "US"))
+        assertNull(ContactNumberAliases.conversationKey("6502530000", null))
+    }
+
     @Test fun pairingPersistsOnlyTokenHashAndConsumesPin() {
         val prefs = MemoryPreferences()
         val auth = AuthManager(prefs)

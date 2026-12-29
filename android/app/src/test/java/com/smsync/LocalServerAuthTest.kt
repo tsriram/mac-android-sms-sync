@@ -122,6 +122,17 @@ class LocalServerAuthTest {
         assertFalse(auth.hasPairedMacs())
     }
 
+    @Test fun messagesCarryAConversationKeyOnlyForRealNumbers() {
+        val token = auth.pair(auth.generatePin())!!
+        val server = LocalServer(sms, contacts, auth, {}, conversationKey = { if (it.startsWith("650")) "+1$it" else null })
+        `when`(sms.recentMessages()).thenReturn(listOf(
+            com.smsync.models.SmsMessage(1, "6502530000", "a", 1, 1, false),
+            com.smsync.models.SmsMessage(2, "AX-BANK", "b", 1, 1, false)))
+        val rows = json(server.serve(request("/api/recent", token))).getJSONArray("messages")
+        assertEquals("+16502530000", rows.getJSONObject(0).getString("key"))
+        assertFalse(rows.getJSONObject(1).has("key"))
+    }
+
     @Test fun authorizedWebSocketReachesUpgrade() {
         val token = auth.pair(auth.generatePin())!!
         val session = request("/ws", token)
