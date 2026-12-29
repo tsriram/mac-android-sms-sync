@@ -8,6 +8,7 @@ struct MessageGroupView: View {
         VStack(alignment: group.isOutgoing ? .trailing : .leading, spacing: 6) {
             ForEach(group.messages) { message in
                 MessageBubbleRow(message: message, isOutgoing: group.isOutgoing)
+                    .id(message.id)
                     .background(message.id == highlightedID ? Color.accentColor.opacity(0.12) : .clear,
                                 in: RoundedRectangle(cornerRadius: 10))
                     .overlay(alignment: .leading) {
@@ -19,7 +20,10 @@ struct MessageGroupView: View {
             }
 
             HStack(spacing: 5) {
-                Text(group.isOutgoing ? "Sent from phone" : "Received")
+                if group.messages.first?.type == 5 {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red).accessibilityHidden(true)
+                }
+                Text(group.messages.first?.statusLabel ?? "")
                 Text("·")
                 Text(group.date, style: .time)
             }

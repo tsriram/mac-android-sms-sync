@@ -46,6 +46,7 @@ class SyncViewModel: ObservableObject {
     private var candidateIndex = 0
     private var verifiedHistoryRevision: String?
     private var lastFullPass: TimeInterval?
+    private var verifiedNumberRegion: String?
     @Published var pairingError: String?
     @Published private(set) var pairingDraft = ""
     @Published private(set) var pairingSuccess: String?
@@ -183,7 +184,6 @@ class SyncViewModel: ObservableObject {
     private var writeSession = SMSDatabase.SyncSession()
     private var retryWorkItem: DispatchWorkItem?
     private var connectionRevision = UUID()
-    private var notificationBaseline: Date?
     @Published var isPairingInProgress = false
     @Published private(set) var isRevokingAccess = false
     @Published private(set) var isClearingHistory = false
@@ -532,7 +532,7 @@ class SyncViewModel: ObservableObject {
             let preview = try await syncClient.fetchRecentPreview()
             try Task.checkCancellation()
             guard connectionRevision == revision else { throw CancellationError() }
-            let eligibility = MessageNotifications.shared.eligibility(since: notificationBaseline)
+            let eligibility = MessageNotifications.shared.eligibility(since: database.alertBaseline(deviceID: identity))
             let added = try await database.applySyncPage(preview, deviceID: identity, session: writer,
                 previewOnly: true, notifyAfter: eligibility?.date)
             guard connectionRevision == revision else { throw CancellationError() }
@@ -592,6 +592,7 @@ class SyncViewModel: ObservableObject {
                 let checkpoint = try await database.checkpoint(for: identity, session: writer)
                 // A verified copy only needs its changes until the next scheduled full pass.
                 let verified = checkpoint == nil && info.historyRevision != nil && verifiedHistoryRevision != nil
+                    && info.numberRegion == verifiedNumberRegion
                     && lastFullPass.map { (0..<Self.fullPassInterval).contains(ProcessInfo.processInfo.systemUptime - $0) } == true
                 if verified, info.historyRevision == verifiedHistoryRevision {
                     showLiveState()
@@ -626,7 +627,7 @@ class SyncViewModel: ObservableObject {
                     let page = try await syncClient.fetchSyncPage(after: after, upper: upper)
                     try Task.checkCancellation()
                     guard connectionRevision == revision else { return }
-                    let eligibility = MessageNotifications.shared.eligibility(since: notificationBaseline)
+                    let eligibility = MessageNotifications.shared.eligibility(since: database.alertBaseline(deviceID: identity))
                     let added = try await database.applySyncPage(page, deviceID: identity, session: writer,
                         notifyAfter: eligibility?.date, removal: removalPolicy,
                         keepMissingAfter: info.codesDelayed == true ? Date(timeIntervalSinceNow: -4 * 3600) : nil)
@@ -652,7 +653,7 @@ class SyncViewModel: ObservableObject {
                 showLiveState()
                 verifiedHistoryRevision = checkpoint == nil ? info.historyRevision : nil
                 lastFullPass = ProcessInfo.processInfo.systemUptime
-                if notificationBaseline == nil { notificationBaseline = Date() }
+                verifiedNumberRegion = info.numberRegion
                 reconnectAttempt = 0
                 candidateIndex = 0
                 pairingManager.saveLastKnown(host: device.hostName, port: device.port)
@@ -789,8 +790,6 @@ class SyncViewModel: ObservableObject {
     }
 
     private func disconnectSyncWork() {
-        notificationBaseline = nil
-        MessageNotifications.shared.clearNotifications()
         pairingDraft = ""
         verifiedHistoryRevision = nil
         lastFullPass = nil
@@ -815,6 +814,7 @@ class SyncViewModel: ObservableObject {
     func pauseSync() {
         guard canPause else { return }
         removalPolicy = .ask
+        MessageNotifications.shared.clearNotifications()
         UserDefaults.standard.set(true, forKey: "onboarding.paused")
         disconnect()
     }
@@ -863,6 +863,7 @@ class SyncViewModel: ObservableObject {
     private func beginMaintenance(_ request: LocalDataRequest) {
         guard request.isValid else { return }
         pairingSuccess = nil
+        MessageNotifications.shared.clearNotifications()
         disconnect()
         pendingRemoval = nil
         removalPolicy = .ask

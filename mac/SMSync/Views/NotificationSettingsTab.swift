@@ -25,6 +25,8 @@ struct NotificationSettingsTab: View {
                 )).disabled(!notifications.available || notifications.busy)
                 Toggle("Play a sound", isOn: Binding(get: { notifications.sound }, set: notifications.setSound))
                     .disabled(!notifications.available || !notifications.enabled)
+                Toggle("Offer to copy verification codes", isOn: Binding(get: { notifications.offersCode }, set: notifications.setOffersCode))
+                    .disabled(!notifications.available || !notifications.enabled)
                 if notifications.busy { ProgressView("Checking permission…").controlSize(.small) }
                 Text(status).font(.caption).foregroundStyle(.secondary)
                 if notifications.enabled && notifications.authorization == .notDetermined {
@@ -39,8 +41,8 @@ struct NotificationSettingsTab: View {
                     .disabled(!notifications.available || notifications.busy)
             }
             Section("Notification Privacy") {
-                Text("Alerts never include sender names, phone numbers, message text, or verification codes. Open SMSync to read your messages.")
-                Text("Initial imports and old history are silent. Alerts appear after newly received, unread messages are saved while SMSync is in the background.")
+                Text("Alerts never include sender names, phone numbers, message text, or verification codes. Open SMSync to read your messages. If you turn on copying, an alert for a message with a code has a Copy Code button; the code itself is never shown.")
+                Text("Initial imports and old history are silent. Alerts appear when new, unread messages are saved while SMSync is in the background, including texts that arrived while your phone was out of reach.")
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Clear SMSync Notifications") { notifications.clearNotifications() }
                     .disabled(!notifications.available)

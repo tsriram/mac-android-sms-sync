@@ -36,6 +36,7 @@ struct SyncCoordinatorTests {
             + [FileManager.default.homeDirectoryForCurrentUser] {
             try check(url.resolvingSymlinksInPath().path.hasPrefix(home), "Refusing to run against \(url.path)")
         }
+        BonjourDiscovery.browsesNetwork = false
         try check(Bundle.main.bundleIdentifier == nil, "Refusing to share the app's preferences")
         try check(PairingStoreFactory.make() is FilePairingStore, "Refusing to use the Keychain")
     }
@@ -112,6 +113,12 @@ struct SyncCoordinatorTests {
         try await wait("the notice to clear") { !model.codesDelayed }
         print("PASS: code delay notice follows the phone")
 
+        try check(database.conversations.count == 7, "Expected one conversation per sender")
+        try check(database.alertBaseline(deviceID: fingerprint) != nil, "Alerts need a completed import")
+        try await phone(["region": "US", "changed": true, "hint": true])
+        try await wait("regrouping") { live && database.conversations.count == 1 }
+        print("PASS: a country change on the phone regroups saved conversations")
+
         try await phone(["clear": true, "changed": true, "hint": true])
         try await wait("the removal question") { model.pendingRemoval != nil }
         try check(saved() == 1001, "Messages were removed before the user answered")
@@ -135,6 +142,7 @@ struct SyncCoordinatorTests {
         model.phonesDiscovered([.init(name: "Fake phone", hostName: "127.0.0.1", port: port,
                                       fingerprint: fingerprint, serviceID: "test")])
         try await wait("reconnection", 2) { live }
+        try check(database.alertBaseline(deviceID: fingerprint) != nil, "Texts missed while disconnected would not alert")
         print("PASS: reconnected \(String(format: "%.1f", Date().timeIntervalSince(returned)))s after the phone reappeared")
 
         model.phonesDiscovered([])

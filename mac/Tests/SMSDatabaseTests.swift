@@ -97,6 +97,63 @@ import SQLite3
         }
         try await removalTests(in: folder)
         try await freshStartTests(in: folder)
+        try await conversationTests(in: folder)
+    }
+
+    /// One person, one conversation; plus alert counting, read state and pages around a search result.
+    @MainActor static func conversationTests(in folder: URL) async throws {
+        let device = String(repeating: "d", count: 64), session = SMSDatabase.SyncSession()
+        let database = SMSDatabase(storeURL: folder.appendingPathComponent("conversations.sqlite"), automaticallyOpen: false)
+        await database.retryOpen()
+        let now = Date(), spellings = ["6502530000", "+16502530000", "(650) 253-0000"]
+        func message(_ id: Int, _ address: String, key: String? = nil, type: Int = 1, age: Double = 0, body: String = "hello") -> SMSSyncClient.SMSMessageJSON {
+            .init(id: Int64(id), address: address, body: body, date: Int64((now.timeIntervalSince1970 - age) * 1000), type: type, read: false, key: key)
+        }
+        func save(_ messages: [SMSSyncClient.SMSMessageJSON]) async throws -> SMSDatabase.Arrivals {
+            let upper = messages.last!.id
+            let result = try await database.applySyncPage(Page(protocol: 2, after: 0, upper: upper, next: upper, hasMore: false, messages: messages),
+                deviceID: device, session: session, notifyAfter: database.alertBaseline(deviceID: device))
+            try await Task.sleep(nanoseconds: 600_000_000)
+            return result
+        }
+        // An older phone app sends no keys: separate conversations, as before.
+        var history = spellings.enumerated().map { message($0.offset + 1, $0.element, age: 9000) } + [message(4, "AX-BANK", age: 9000)]
+        do { let saved = try await save(history); require(saved.count == 0, "A first import is silent") }
+        require(database.conversations.count == 4, "Without keys each spelling stands alone")
+        try await database.markAllRead(deviceID: device)
+        try await Task.sleep(nanoseconds: 600_000_000)
+        require(database.conversations.unread(from: device) == 0, "Mark all read")
+
+        history = spellings.enumerated().map { message($0.offset + 1, $0.element, key: "+16502530000", age: 9000) } + [message(4, "AX-BANK", age: 9000)]
+        do { let saved = try await save(history); require(saved.count == 0, "Regrouping is not an arrival") }
+        require(database.conversations.count == 2 && database.conversations.contains { $0.messageCount == 3 }, "Spellings of one number join; senders stay apart")
+        require(database.conversations.unread(from: device) == 0, "Regrouping keeps read state")
+
+        // Old history found late stays silent; texts since the last completed pass alert.
+        history += [message(5, "AX-BANK", age: 5000), message(6, "AX-BANK", age: 5, body: "first"),
+                    message(7, "AX-BANK", body: "latest"), message(8, "AX-BANK", type: 2)]
+        let arrivals = try await save(history)
+        require(arrivals.count == 2 && arrivals.latest == "latest", "Missed texts alert once, with the newest text")
+        do { let saved = try await save(history); require(saved.count == 0, "Saved texts never alert again") }
+        require(database.conversations.unread(from: device) == 3 && database.conversations.unread(from: nil) == 0, "Unread total")
+
+        // A result in the middle of 200 messages.
+        let many = Page(protocol: 2, after: 0, upper: 200, next: 200, hasMore: false, messages: rows(Array(1...200)))
+        let other = String(repeating: "e", count: 64)
+        _ = try await database.applySyncPage(many, deviceID: other, session: session)
+        try await Task.sleep(nanoseconds: 600_000_000)
+        let thread = database.conversations.first { $0.deviceID == other }!.id
+        let hit = SMSDatabase.MessageCursor(date: Date(timeIntervalSince1970: 100), id: 100)
+        let around = try await database.messagePage(thread: thread, before: nil, through: hit, following: 24)
+        require(around.messages.map(\.id) == Array(75...124) && around.newer?.id == 124, "Messages on both sides of a result")
+        let next = try await database.messagePage(thread: thread, before: nil, through: around.newer, following: 49)
+        require(next.messages.map(\.id) == Array(124...173) && next.newer?.id == 173, "Newer pages continue without a gap")
+        let end = try await database.messagePage(thread: thread, before: nil, through: next.newer, following: 49)
+        require(end.messages.last?.id == 200 && end.newer == nil, "The last page says so")
+
+        let types = [1, 2, 3, 4, 5, 6].map { SMSMessage(id: Int64($0), address: "", body: "", date: 0, type: $0, read: true) }
+        require(types.map(\.isOutgoing) == [false, true, true, true, true, true] && types[4].statusLabel == "Not sent", "Unsent messages never look received")
+        print("PASS conversations: grouping, arrivals, read state, pages around a result, message states")
     }
 
     typealias Page = SMSSyncClient.SyncPage

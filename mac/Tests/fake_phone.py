@@ -13,13 +13,13 @@ import struct
 import sys
 import threading
 import time
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 root = Path(sys.argv[1])
 TOKEN = "a" * 64
 lock = threading.RLock()
 messages = {}
-state = {"revision": 0, "delay": 0.0, "codesDelayed": False}
+state = {"revision": 0, "delay": 0.0, "codesDelayed": False, "region": None, "macName": None}
 requests = []
 sockets = set()
 phone = None
@@ -28,6 +28,11 @@ phone = None
 def row(i):
     return {"id": i, "address": f"+1555{i % 7:07d}", "body": f"message {i}", "date": 1_700_000_000_000 + i * 1000,
             "type": 1, "read": True}
+
+
+def keyed(i):
+    """Once a country is set, every number belongs to one conversation."""
+    return messages[i] | ({"key": "+15550000000"} if state["region"] else {})
 
 
 class Phone(http.server.BaseHTTPRequestHandler):
@@ -50,6 +55,7 @@ class Phone(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         requests.append(self.path)
         if self.path == "/api/pair" and body == b"pin=123456":
+            state["macName"] = unquote(self.headers.get("X-SMSync-Mac-Name", ""))
             self.reply(200, {"paired": True, "deviceToken": TOKEN})
         elif self.path == "/api/unpair" and self.authorized():
             self.reply(200, {"revoked": True})
@@ -71,6 +77,8 @@ class Phone(http.server.BaseHTTPRequestHandler):
             if parts.path == "/api/info":
                 info = {"deviceName": "Fake phone", "version": "2.0", "syncProtocol": 2, "recentPreview": True,
                         "historyRevision": f"fake:{state['revision']}", "codesDelayed": state["codesDelayed"]}
+                if state["region"]:
+                    info["numberRegion"] = state["region"]
                 if not query.get("light"):
                     info.update(totalSMS=len(messages), lastMessageTimestamp=0)
                 return self.reply(200, info)
@@ -81,7 +89,7 @@ class Phone(http.server.BaseHTTPRequestHandler):
                 ids = ids[-200:]
                 upper = ids[-1] if ids else 0
                 return self.reply(200, {"protocol": 2, "after": 0, "upper": upper, "next": upper, "hasMore": False,
-                                        "messages": [messages[i] for i in ids]})
+                                        "messages": [keyed(i) for i in ids]})
             if parts.path == "/api/sync":
                 after = query["after"]
                 upper = query.get("upper", ids[-1] if ids else 0)
@@ -89,7 +97,7 @@ class Phone(http.server.BaseHTTPRequestHandler):
                 page = found[:200]
                 more = len(found) > 200
                 body = {"protocol": 2, "after": after, "upper": upper, "next": page[-1] if more else upper,
-                        "hasMore": more, "messages": [messages[i] for i in page]}
+                        "hasMore": more, "messages": [keyed(i) for i in page]}
                 delay = state["delay"]
             else:
                 return self.reply(404, {})
@@ -174,7 +182,7 @@ class Control(http.server.BaseHTTPRequestHandler):
                 messages.pop(i, None)
             if command.get("clear"):
                 messages.clear()
-            for key in ("delay", "codesDelayed"):
+            for key in ("delay", "codesDelayed", "region"):
                 if key in command:
                     state[key] = command[key]
             if command.get("changed"):
@@ -189,7 +197,7 @@ class Control(http.server.BaseHTTPRequestHandler):
         seen = list(requests)
         if command.get("forget"):
             requests.clear()
-        data = json.dumps({"requests": seen, "live": len(sockets)}).encode()
+        data = json.dumps({"requests": seen, "live": len(sockets), "macName": state["macName"]}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()

@@ -20,13 +20,22 @@ final class MessageNotifications: NSObject, ObservableObject, UNUserNotification
     private var deliveryTask: Task<Void, Never>?
     private var pending = 0
     private var revision = UUID()
-    private var enabledSince = Date()
+    private var enabledSince = Date(timeIntervalSince1970: UserDefaults.standard.double(forKey: "notifications.enabledSince"))
+    @Published private(set) var offersCode = UserDefaults.standard.bool(forKey: "notifications.offerCode")
+    // Kept only in memory: the notification itself never contains the code.
+    private var code: (value: String, expires: Date)?
+    private static let codeCategory = "smsync.code"
+    private nonisolated static let copyAction = "smsync.copy-code"
 
     private override init() {
         super.init()
         guard available else { return }
         center = UNUserNotificationCenter.current()
         center?.delegate = self
+        center?.setNotificationCategories([UNNotificationCategory(identifier: Self.codeCategory, actions: [
+            // Requires an unlocked Mac, so a code cannot be copied from the lock screen.
+            UNNotificationAction(identifier: Self.copyAction, title: "Copy Code", options: [.authenticationRequired])
+        ], intentIdentifiers: [])])
         activated = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in self?.clearNotifications(); self?.refresh() }
         refresh()
@@ -45,6 +54,7 @@ final class MessageNotifications: NSObject, ObservableObject, UNUserNotification
         guard let center, !busy else { return }
         clearNotifications()
         enabledSince = Date()
+        UserDefaults.standard.set(enabledSince.timeIntervalSince1970, forKey: "notifications.enabledSince")
         enabled = value
         UserDefaults.standard.set(value, forKey: "notifications.enabled")
         errorMessage = nil
@@ -68,14 +78,23 @@ final class MessageNotifications: NSObject, ObservableObject, UNUserNotification
         UserDefaults.standard.set(value, forKey: "notifications.sound")
     }
 
+    func setOffersCode(_ value: Bool) {
+        offersCode = value
+        code = nil
+        UserDefaults.standard.set(value, forKey: "notifications.offerCode")
+    }
+
     func eligibility(since baseline: Date?) -> Eligibility? {
         guard enabled, available, let baseline, !NSApp.isActive else { return nil }
         return Eligibility(date: max(baseline, enabledSince), revision: revision)
     }
 
-    func recordSaved(_ count: Int, eligibility: Eligibility) {
-        guard count > 0, enabled, revision == eligibility.revision, !NSApp.isActive else { return }
-        pending = min(99, pending + count)
+    func recordSaved(_ arrivals: SMSDatabase.Arrivals, eligibility: Eligibility) {
+        guard arrivals.count > 0, enabled, revision == eligibility.revision, !NSApp.isActive else { return }
+        pending = min(99, pending + arrivals.count)
+        if offersCode, let found = arrivals.latest.flatMap(OTPDetector.otp) {
+            code = (found, Date().addingTimeInterval(600))
+        }
         scheduleDelivery()
     }
 
@@ -100,6 +119,7 @@ final class MessageNotifications: NSObject, ObservableObject, UNUserNotification
                 content.title = "SMSync"
                 content.body = "New messages are saved on your Mac. Open SMSync to read them."
                 if sound { content.sound = .default }
+                if let code, code.expires > Date() { content.categoryIdentifier = Self.codeCategory }
                 // The notification payload contains no sender, address, body, code, count, or device identity.
                 try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
                 if ticket != revision || !enabled || NSApp.isActive || Task.isCancelled {
@@ -115,6 +135,7 @@ final class MessageNotifications: NSObject, ObservableObject, UNUserNotification
     func clearNotifications() {
         revision = UUID()
         pending = 0
+        code = nil
         deliveryTask?.cancel()
         center?.removePendingNotificationRequests(withIdentifiers: [identifier])
         center?.removeDeliveredNotifications(withIdentifiers: [identifier])
@@ -128,6 +149,17 @@ final class MessageNotifications: NSObject, ObservableObject, UNUserNotification
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
+        if response.actionIdentifier == Self.copyAction {
+            Task { @MainActor in
+                if let code, code.expires > Date() {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(code.value, forType: .string)
+                } else { MainWindowController.shared.show() } // Expired, or SMSync was restarted.
+                clearNotifications()
+                completionHandler()
+            }
+            return
+        }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
               response.notification.request.identifier == "smsync.saved-messages" else { completionHandler(); return }
         Task { @MainActor in

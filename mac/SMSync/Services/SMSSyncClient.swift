@@ -32,6 +32,8 @@ class SMSSyncClient: ObservableObject {
         let date: Int64
         let type: Int
         let read: Bool
+        /// The phone's one spelling of this number. Absent for sender IDs and on older versions.
+        var key: String? = nil
     }
 
     struct SMSResponse: Codable {
@@ -59,6 +61,7 @@ class SMSSyncClient: ObservableObject {
                 guard message.id > previous, message.id <= next,
                       (-62_135_596_800_000...253_402_300_799_999).contains(message.date),
                       message.address.utf16.count <= 512, message.body.utf16.count <= 16_384,
+                      (message.key?.utf16.count ?? 0) <= 32,
                       Int16(exactly: message.type) != nil else { throw SyncError.invalidResponse }
                 previous = message.id
             }
@@ -88,6 +91,8 @@ class SMSSyncClient: ObservableObject {
         let recentPreview: Bool?
         /// Android is hiding recent texts with codes from the phone app. Absent on older versions.
         let codesDelayed: Bool?
+        /// Country the phone used for conversation keys.
+        let numberRegion: String?
     }
 
     struct PairResponse: Codable {
@@ -119,7 +124,7 @@ class SMSSyncClient: ObservableObject {
         let (data, _) = try await authenticatedData(from: url)
         let info = try Self.decode(DeviceInfo.self, from: data)
         guard !info.deviceName.isEmpty, info.deviceName.utf16.count <= 256, info.version.utf16.count <= 64,
-              (info.historyRevision?.utf16.count ?? 0) <= 128, (info.totalSMS ?? 0) >= 0 else { throw SyncError.invalidResponse }
+              (info.historyRevision?.utf16.count ?? 0) <= 128, (info.numberRegion?.utf16.count ?? 0) <= 8, (info.totalSMS ?? 0) >= 0 else { throw SyncError.invalidResponse }
         return info
     }
 
@@ -139,6 +144,11 @@ class SMSSyncClient: ObservableObject {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        // Lets the phone show which Mac this is. Sent only over the pinned connection.
+        if let name = Host.current().localizedName.map({ String($0.prefix(64)) })?
+            .addingPercentEncoding(withAllowedCharacters: .alphanumerics), !name.isEmpty {
+            request.setValue(name, forHTTPHeaderField: "X-SMSync-Mac-Name")
+        }
         request.httpBody = Data("pin=\(pin)".utf8)
         guard let session else { throw SecureConnectionError.missingIdentity }
         let (data, response) = try await Self.boundedData(for: request, session: session, readUnauthorized: true)

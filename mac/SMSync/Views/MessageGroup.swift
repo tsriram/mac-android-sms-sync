@@ -39,7 +39,7 @@ struct MessageGroup: Identifiable {
 
             let isOutgoing = message.isOutgoing
 
-            if let forced = currentOutgoing, forced != isOutgoing {
+            if let forced = currentOutgoing, forced != isOutgoing || currentMessages.last?.statusLabel != message.statusLabel {
                 flush()
             }
 

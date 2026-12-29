@@ -26,7 +26,15 @@ class BonjourDiscovery: ObservableObject {
 
     private func key(_ service: NetService) -> String { service.domain + "|" + service.type + "|" + service.name }
 
+    #if DEBUG
+    /// Tests turn this off so real phones nearby cannot affect them.
+    static var browsesNetwork = true
+    #endif
+
     func startDiscovery() {
+        #if DEBUG
+        guard Self.browsesNetwork else { return }
+        #endif
         stopDiscovery()
         isScanning = true
         let ticket = generation

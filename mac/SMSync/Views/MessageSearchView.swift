@@ -17,7 +17,6 @@ struct MessageSearchView: View {
     private struct Key: Hashable {
         let query: String
         let cursor: SMSDatabase.SearchCursor?
-        let revision: Int
         let ready: Bool
         let retry: Int
     }
@@ -106,8 +105,7 @@ struct MessageSearchView: View {
             }
         }
         .onChange(of: needle) { _ in resetResults() }
-        .onChange(of: database.contentRevision) { _ in resetResults() }
-        .task(id: Key(query: needle, cursor: cursors.last, revision: database.contentRevision, ready: database.isReady, retry: retry)) {
+        .task(id: Key(query: needle, cursor: cursors.last, ready: database.isReady, retry: retry)) {
             hits = []
             selectedHitID = nil
             next = nil
@@ -116,10 +114,16 @@ struct MessageSearchView: View {
             guard !needle.isEmpty, database.isReady else { loading = false; return }
             do {
                 try await Task.sleep(nanoseconds: 300_000_000)
-                let page = try await database.searchMessages(needle, after: cursors.last)
-                try Task.checkCancellation()
-                hits = page.hits
-                next = page.next
+                while true {
+                    let revision = database.contentRevision
+                    let page = try await database.searchMessages(needle, after: cursors.last)
+                    try Task.checkCancellation()
+                    // Saves replace the results in place, so an import never blanks the list.
+                    hits = page.hits
+                    next = page.next
+                    loading = false
+                    repeat { try await Task.sleep(nanoseconds: 1_000_000_000) } while database.contentRevision == revision
+                }
             } catch is CancellationError { return }
             catch {
                 guard !Task.isCancelled else { return }

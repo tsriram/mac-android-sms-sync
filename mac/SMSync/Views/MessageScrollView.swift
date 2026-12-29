@@ -51,7 +51,15 @@ struct MessageScrollView<HistoryControls: View>: View {
                     .onChange(of: geometry.size.height) { height in
                         if bottomY.isFinite { onBottomChanged(bottomY <= height + 24) }
                     }
-                    .onAppear { proxy.scrollTo(bottomID, anchor: .bottom) }
+                    .onAppear {
+                        guard let highlightedID, let group = groups.first(where: { $0.messages.contains { $0.id == highlightedID } }) else {
+                            proxy.scrollTo(bottomID, anchor: .bottom)
+                            return
+                        }
+                        // The row exists only once its lazy group is on screen, so move there first.
+                        proxy.scrollTo(group.id, anchor: .center)
+                        DispatchQueue.main.async { proxy.scrollTo(highlightedID, anchor: .center) }
+                    }
                     .onChange(of: scrollRevision) { _ in proxy.scrollTo(bottomID, anchor: .bottom) }
                 }
             }

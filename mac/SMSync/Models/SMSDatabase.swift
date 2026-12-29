@@ -402,17 +402,21 @@ class SMSDatabase: ObservableObject {
         }
     }
 
+    /// New unread texts from one save, and the latest one's text in case it holds a code.
+    struct Arrivals { var count = 0; var latest: String? }
+
     /// The range, upserts, deletions, and cursor are committed together, or all rolled back.
     @discardableResult
-    func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession, previewOnly: Bool = false, notifyAfter: Date? = nil, removal: RemovalPolicy = .ask, keepMissingAfter: Date? = nil) async throws -> Int {
+    func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession, previewOnly: Bool = false, notifyAfter: Date? = nil, removal: RemovalPolicy = .ask, keepMissingAfter: Date? = nil) async throws -> Arrivals {
         guard PairingCode.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
         let context = try writer()
-        let result: (affected: Set<String>, newUnread: Int) = try await storageOperation(session: session) {
+        let result: (affected: Set<String>, arrivals: Arrivals) = try await storageOperation(session: session) {
             try await context.perform {
                 do {
                     try session.withActive {}
                     var affected = Set<String>()
-                    var newUnread = 0
+                    var arrivals = Arrivals()
+                    var latestArrival = Date.distantPast
                     let stateRequest = SyncStateEntity.fetchRequest()
                     stateRequest.predicate = NSPredicate(format: "deviceID == %@", deviceID)
                     let state = try context.fetch(stateRequest).first ?? SyncStateEntity(entity: NSEntityDescription.entity(forEntityName: "SyncStateEntity", in: context)!, insertInto: context)
@@ -469,10 +473,11 @@ class SMSDatabase: ObservableObject {
                         let row = byID[message.id] ?? SMSMessageEntity(entity: NSEntityDescription.entity(forEntityName: "SMSMessageEntity", in: context)!, insertInto: context)
                         let date = Date(timeIntervalSince1970: Double(message.date) / 1000.0)
                         if row.isInserted, message.type == 1, !message.read,
-                           let notifyAfter, date >= notifyAfter, date <= Date().addingTimeInterval(60) {
-                            newUnread += 1
+                           let notifyAfter, date >= notifyAfter, date <= Date().addingTimeInterval(300) {
+                            arrivals.count += 1
+                            if date >= latestArrival { latestArrival = date; arrivals.latest = message.body }
                         }
-                        let thread = deviceID + ":" + Self.computeThreadHash(addresses: [message.address])
+                        let thread = deviceID + ":" + Self.computeThreadHash(addresses: [message.key ?? message.address])
                         guard row.isInserted || row.address != message.address || row.body != message.body ||
                               row.date != date || row.type != Int16(message.type) || row.read != message.read || row.threadHash != thread else { continue }
                         if let oldThread = row.threadHash { affected.insert(oldThread) }
@@ -496,7 +501,7 @@ class SMSDatabase: ObservableObject {
                     }
                     try session.withActive { try context.save() }
                     context.reset()
-                    return (affected, newUnread)
+                    return (affected, arrivals)
                 } catch {
                     context.rollback()
                     throw error
@@ -507,7 +512,7 @@ class SMSDatabase: ObservableObject {
         container?.viewContext.refreshAllObjects()
         refreshConversations(threads: result.affected)
         if !isReady { throw StorageFailure(message: storageError ?? "Local history is unavailable.") }
-        return result.newUnread
+        return result.arrivals
     }
 
     /// Everyday clean-up is mirrored silently; losing a fifth of saved history is not.
@@ -544,6 +549,12 @@ class SMSDatabase: ObservableObject {
         request.fetchLimit = 1
         do { return (count, try context.fetch(request).first?.lastSyncTimestamp) }
         catch { reportFailure(error, operation: "read"); throw StorageFailure(message: storageError!) }
+    }
+
+    /// Texts dated before this are old history. Nil until a first full pass has finished.
+    func alertBaseline(deviceID: String) -> Date? {
+        // Only messages not yet saved can alert, so a margin for clock differences is harmless.
+        (try? syncSummary(deviceID: deviceID))?.completedAt?.addingTimeInterval(-300)
     }
 
     func latestMessageCount(deviceID: String? = nil) throws -> Int {
@@ -652,6 +663,15 @@ class SMSDatabase: ObservableObject {
 
     /// Local acknowledgement only; never writes Android's read status or sync progress.
     func markConversationRead(thread: String) async throws {
+        try await markRead(threads: [thread]) { Self.threadPredicate(thread) }
+    }
+
+    func markAllRead(deviceID: String) async throws {
+        let unread = Set(conversations.filter { $0.deviceID == deviceID && $0.unreadCount > 0 }.map(\.id))
+        try await markRead(threads: unread) { NSPredicate(format: "deviceID == %@", deviceID) }
+    }
+
+    private func markRead(threads: Set<String>, _ rows: @escaping @Sendable () -> NSPredicate) async throws {
         let context = try writer()
         let generation = readGeneration
         do {
@@ -662,7 +682,7 @@ class SMSDatabase: ObservableObject {
                 // imported after this operation retain the default unread acknowledgement.
                 let request = NSBatchUpdateRequest(entityName: "SMSMessageEntity")
                 request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
-                    Self.threadPredicate(thread), NSPredicate(format: "type == 1 AND localRead == NO")
+                    rows(), NSPredicate(format: "type == 1 AND localRead == NO")
                 ])
                 request.propertiesToUpdate = ["localRead": true]
                 request.resultType = .statusOnlyResultType
@@ -670,7 +690,7 @@ class SMSDatabase: ObservableObject {
                 context.reset()
             }
             guard generation == readGeneration else { return }
-            refreshConversations(threads: [thread])
+            refreshConversations(threads: threads)
         } catch is CancellationError { throw CancellationError() }
         catch {
             guard generation == readGeneration else { throw CancellationError() }
@@ -680,9 +700,14 @@ class SMSDatabase: ObservableObject {
     }
 
     struct MessageCursor: Hashable { let date: Date; let id: Int64 }
-    struct MessagePage { let messages: [SMSMessage]; let older: MessageCursor? }
+    struct MessagePage {
+        let messages: [SMSMessage]
+        let older: MessageCursor?
+        /// The end of this page, when saved messages follow it.
+        var newer: MessageCursor? = nil
+    }
 
-    func messagePage(thread: String, before: MessageCursor?, through: MessageCursor? = nil) async throws -> MessagePage {
+    func messagePage(thread: String, before: MessageCursor?, through: MessageCursor? = nil, following: Int = 0) async throws -> MessagePage {
         guard isReady, let reader = threadContext else { throw StorageFailure(message: "Local history is unavailable.") }
         let generation = readGeneration
         let ticket = SyncSession()
@@ -697,7 +722,19 @@ class SMSDatabase: ObservableObject {
                     if let before {
                         predicates.append(NSPredicate(format: "date < %@ OR (date == %@ AND id < %lld)", before.date as NSDate, before.date as NSDate, before.id))
                     }
-                    if before == nil, let through {
+                    var newer: MessageCursor?
+                    if before == nil, var through {
+                        // Include some of what came after, and learn whether there is more.
+                        let next = SMSMessageEntity.fetchRequest()
+                        next.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [Self.threadPredicate(thread),
+                            NSPredicate(format: "date > %@ OR (date == %@ AND id > %lld)", through.date as NSDate, through.date as NSDate, through.id)])
+                        next.sortDescriptors = [NSSortDescriptor(key: "date", ascending: true), NSSortDescriptor(key: "id", ascending: true)]
+                        next.fetchLimit = following + 1
+                        let later = try reader.fetch(next)
+                        if following > 0, let last = later.prefix(following).last {
+                            through = MessageCursor(date: last.date ?? .distantPast, id: last.id)
+                        }
+                        if later.count > following { newer = through }
                         predicates.append(NSPredicate(format: "date < %@ OR (date == %@ AND id <= %lld)", through.date as NSDate, through.date as NSDate, through.id))
                     }
                     request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
@@ -715,7 +752,7 @@ class SMSDatabase: ObservableObject {
                         }
                         return SMSMessage(id: row.id, address: row.address ?? "", body: row.body ?? "", date: Int64(milliseconds), type: Int(row.type), read: row.read)
                     }
-                    return MessagePage(messages: messages, older: older)
+                    return MessagePage(messages: messages, older: older, newer: newer)
                 }
             } onCancel: { ticket.invalidate() }
             try Task.checkCancellation()

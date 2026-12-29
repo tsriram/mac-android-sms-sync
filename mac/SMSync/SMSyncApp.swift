@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 @main
@@ -26,6 +27,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem?
     var popover = NSPopover()
     var viewModel: SyncViewModel?
+    private var unread: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -52,6 +54,15 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // The coordinator starts only after storage and pending deletion recovery are ready.
         popover.contentViewController = NSHostingController(rootView: MenuBarView(viewModel: viewModel!))
         popover.behavior = .transient
+        unread = SMSDatabase.shared.$conversations.combineLatest(
+            UserDefaults.standard.publisher(for: \.menuBarUnread)).receive(on: RunLoop.main)
+            .sink { [weak self] conversations, shown in
+                let count = shown ? conversations.unread(from: SyncViewModel.shared.pairedDeviceID) : 0
+                guard let button = self?.statusItem?.button else { return }
+                button.title = count == 0 ? "" : count > 99 ? " 99+" : " \(count)"
+                button.imagePosition = count == 0 ? .imageOnly : .imageLeading
+                button.setAccessibilityLabel(count == 0 ? "SMSync" : "SMSync, \(count) unread")
+            }
         MainWindowController.shared.closePopover = { [weak self] in self?.popover.performClose(nil) }
     }
 
@@ -65,4 +76,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
         }
     }
+}
+
+extension UserDefaults {
+    @objc dynamic var menuBarUnread: Bool { object(forKey: "menuBarUnread") as? Bool ?? true }
 }

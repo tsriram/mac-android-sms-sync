@@ -6,7 +6,16 @@ struct MessageThreadView: View {
     var searchTarget: SMSDatabase.SearchHit? = nil
     @State private var showingSearchResult = true
     private var through: SMSDatabase.MessageCursor? {
-        showingSearchResult && cursors.isEmpty ? searchTarget?.messageCursor : nil
+        showingSearchResult && cursors.isEmpty ? (newerPage ?? searchTarget?.messageCursor) : nil
+    }
+    /// Set after moving past the page around the search result.
+    @State private var newerPage: SMSDatabase.MessageCursor?
+    @State private var newer: SMSDatabase.MessageCursor?
+    @Environment(\.controlActiveState) private var windowState
+    private struct ReadKey: Hashable { let unread: Int; let visible: Bool }
+    private var showsLatest: Bool {
+        windowState != .inactive && !loading && loadError == nil && before == nil && through == nil
+            && followingLatest && pendingPage == nil
     }
 
     @Binding var showDetails: Bool
@@ -42,10 +51,10 @@ struct MessageThreadView: View {
             let compactDetails = geometry.size.width < 780
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    if showingSearchResult, cursors.isEmpty, let searchTarget {
+                    if showingSearchResult, cursors.isEmpty, newerPage == nil, let searchTarget {
                         Text(!loading && !messages.contains(where: { $0.id == searchTarget.cursor.messageID })
                             ? "This result changed or was removed. Search again, or choose Jump to Latest."
-                            : "Search result highlighted below. Choose Jump to Latest to return to recent messages.")
+                            : "Search result highlighted below, with the messages around it.")
                             .font(.caption).foregroundStyle(.secondary).padding(8)
                     }
                     if let error = loadError {
@@ -62,7 +71,7 @@ struct MessageThreadView: View {
                     }
                     if loading && messages.isEmpty { ProgressView("Loading messages…").frame(maxWidth: .infinity, maxHeight: .infinity) }
                     else {
-                        MessageScrollView(messages: messages, threadID: conversation.id, highlightedID: through?.id,
+                        MessageScrollView(messages: messages, threadID: conversation.id, highlightedID: through == nil ? nil : searchTarget?.cursor.messageID,
                                           scrollRevision: scrollRevision, onBottomChanged: { atBottom in
                             followingLatest = atBottom
                             if atBottom && before == nil && through == nil && pendingPage != nil { showPendingPage() }
@@ -83,6 +92,9 @@ struct MessageThreadView: View {
                         HStack {
                             Text("Reading saved history").font(.callout).foregroundStyle(.secondary)
                             Spacer()
+                            if through != nil, let newer {
+                                Button("Newer Messages") { newerPage = newer }.disabled(loading)
+                            }
                             Button("Jump to Latest") { jumpToLatest() }.disabled(loading)
                         }
                         .padding(12)
@@ -118,8 +130,10 @@ struct MessageThreadView: View {
             loading = true
             loadError = nil
             do {
-                let page = try await database.messagePage(thread: conversation.id, before: before, through: through)
+                let page = try await database.messagePage(thread: conversation.id, before: before, through: through,
+                    following: through == nil ? 0 : newerPage == nil ? 24 : 49)
                 try Task.checkCancellation()
+                newer = page.newer
                 let changedPage = before != loadedBefore || through != loadedThrough || messages.isEmpty
                 if changedPage {
                     pendingPage = nil
@@ -145,6 +159,14 @@ struct MessageThreadView: View {
             } catch is CancellationError { return }
             catch { loadError = error.localizedDescription }
             loading = false
+        }
+        // Messages on screen in the active window are read; a brief glance past them is not.
+        .task(id: ReadKey(unread: conversation.unreadCount, visible: showsLatest)) {
+            guard showsLatest, conversation.unreadCount > 0 else { return }
+            do {
+                try await Task.sleep(nanoseconds: 600_000_000)
+                try await database.markConversationRead(thread: conversation.id)
+            } catch { return } // The toolbar button reports failures and can retry.
         }
     }
 
@@ -191,6 +213,7 @@ struct MessageThreadView: View {
     private func jumpToLatest() {
         if through != nil || !cursors.isEmpty {
             showingSearchResult = false
+            newerPage = nil
             pendingPage = nil
             cursors.removeAll()
         } else { showPendingPage() }

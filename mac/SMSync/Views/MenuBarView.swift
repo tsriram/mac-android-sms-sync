@@ -2,6 +2,8 @@ import SwiftUI
 
 struct MenuBarView: View {
     @ObservedObject var viewModel: SyncViewModel
+    @ObservedObject private var database = SMSDatabase.shared
+    @AppStorage("menuBarUnread") private var showsCount = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -38,6 +40,21 @@ struct MenuBarView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(ReaderTheme.outgoing)
                 .controlSize(.large)
+
+                let unread = database.conversations.unread(from: viewModel.pairedDeviceID)
+                if unread > 0, let device = viewModel.pairedDeviceID {
+                    HStack {
+                        Text("\(unread.formatted()) unread").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Mark All Read") { Task { try? await database.markAllRead(deviceID: device) } }
+                            .buttonStyle(.borderless)
+                            .help("Mark everything read on this Mac. Your phone is unchanged.")
+                    }
+                    .font(.callout)
+                }
+                Toggle("Show unread count in menu bar", isOn: $showsCount)
+                    .toggleStyle(.checkbox).font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
 
                 HStack {
                     Button { viewModel.syncNow() } label: {
