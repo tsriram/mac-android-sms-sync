@@ -86,7 +86,7 @@
     <string name="revoke_macs_success">All Macs removed. Start sync and pair again when ready.</string>
     <string name="revoke_macs_failed">Could not remove paired Macs. Try again.</string>
     <string name="codes_heading">Verification codes are delayed</string>
-    <string name="codes_help">Android hides many texts with codes from SMSync for three hours. To get them on your Mac right away:\n\n1. Turn on Bluetooth on this phone and your Mac, and keep them close together.\n2. In SMSync on your Mac, choose Allow Codes.\n3. Tap Find My Mac below, then tap Allow.</string>
+    <string name="codes_help">Android hides many texts with codes from SMSync for three hours. To get them on your Mac right away:\n\n1. Turn on Bluetooth on this phone and your Mac, and keep them close together.\n2. In SMSync on your Mac, choose Allow Codes. It appears once that Mac is paired and connected to this phone, and stays in Settings on the Mac.\n3. Tap Find My Mac below, then tap Allow.</string>
     <string name="codes_unavailable">Android hides many texts with codes from SMSync for three hours. This phone doesn’t support the Bluetooth step needed to lift the delay, so those texts reach your Mac late.</string>
     <string name="codes_allow">Find My Mac</string>
     <string name="codes_allowed">Codes will now reach your Mac right away.</string>
