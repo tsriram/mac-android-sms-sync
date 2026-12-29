@@ -148,9 +148,12 @@ bash test-auth.sh
 bash test-security.sh
 bash test-codes.sh
 bash test-coordinator.sh
+bash test-coordinator.sh 50000
 bash test-database.sh
 swift build
 ```
+
+GitHub runs all of these, plus the device tests on Android 8 and 16, for every push ([workflow](.github/workflows/checks.yml)).
 
 The security suite uses temporary loopback HTTPS/WSS fixtures and creates/removes only its own uniquely named Keychain item. To exercise Android Keystore, TLS 1.2, live WebSocket revocation, and plaintext rejection on a connected test emulator:
 

@@ -42,7 +42,7 @@ Work in order, one logical change per commit, with a `worklog.md` entry for each
 - [x] 19. Repair the stale Mac authorization and Android device tests.
 - [x] 20. Fix all Android lint errors.
 - [ ] 21. Repair the local Command Line Tools: Swift 6.3.3 is paired with a 6.4 SDK, and `swift build` fails to start. Needs an administrator. Until then, run the Mac tests with `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`.
-- [ ] 22. Add CI. Coordinator tests now cover reconnecting, unpairing, deletions, and changed phones; add large histories.
+- [x] 22. Add CI, and test 50,000-message histories on both sides.
 
 ## Phase 5 — Release
 

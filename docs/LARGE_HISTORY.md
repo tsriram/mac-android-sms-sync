@@ -28,7 +28,15 @@ This is not a durable Android change journal. Changed histories still transfer a
 
 Sidebar memory scales with conversation count; initial summary generation uses grouped queries and latest-row batches. Migration, mass deletion/provider reset, and transactional cache clearing can still require substantial resources. Individual message/frame size limits are now specified in [protocol limits](PROTOCOL_LIMITS.md). Contact normalization and very large contact responses still need profiling. No numerical memory, latency, or battery targets have been established by builds alone.
 
-Before marking item 11 complete:
+## Automated large-history checks
+
+`bash mac/test-coordinator.sh 50000` runs the optimized coordinator against a fake phone holding 50,000 messages from 2,000 senders. During the import a text arrives, messages on both sides of the cursor are edited and deleted, and the phone disappears and returns. The import must resume from its checkpoint, and every message read back through the conversation pages must match the phone. On 2026-12-29 it took 5 seconds over loopback, with a 27 ms longest interface pause and 90 MB peak memory; Wi-Fi and a real SMS provider are slower.
+
+`SmsReaderTest` runs the phone's real queries over 50,000 rows in memory, including drafts, missing values, changes between pages, and providers that ignore row limits.
+
+The first run exposed a failure: more than about 1,000 changed conversations in one refresh exceeded SQLite's expression depth and stopped sync. The refresh now uses one list predicate.
+
+Still to check by hand:
 
 - Migrate large schema 1/2/3 stores and confirm index installation, preserved archives/counts, and interruption recovery.
 - Profile initial load, imports, selected-thread reads, and sidebar search with many messages and many distinct conversations. Record peak memory, UI responsiveness, query plans, and disk usage.
