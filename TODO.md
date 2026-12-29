@@ -13,20 +13,20 @@ Work in order, one logical change per commit, with a `worklog.md` entry for each
 ## Phase 1 — Data loss and dead ends
 
 - [x] 1. Ask before mirroring a large removal (20 or more messages and at least a fifth of saved history, accumulated across a pass). Choices: check again, keep as archive, remove.
-- [x] 2. Let an unpair finish without the phone (Forget Anyway), be canceled (Keep Pairing), or start without a known address. An unreadable operation record can be discarded. Compiled and reviewed; the UI flow has not been run.
-- [x] 3. Detect a changed phone identity and offer Pair Again, keeping the old pairing until the new one succeeds. Detection is tested; the UI flow has not been run.
+- [x] 2. Let an unpair finish without the phone (Forget Anyway), be canceled (Keep Pairing), or start without a known address. An unreadable operation record can be discarded. The logic is tested; the screens have not been run.
+- [x] 3. Detect a changed phone identity and offer Pair Again, keeping the old pairing until the new one succeeds. The logic is tested; the screens have not been run.
 - [x] 4. Shorten oversized messages with a visible note, end over-budget pages early, and keep usable contact names instead of failing all of them.
 - [x] 5. Back up unreadable history and start fresh. Backups are removed by Clear All Local Data.
 
 ## Phase 2 — Reliable sync
 
-- [ ] 6. Restore sync after an app update, process death, or reboot if the user had it on; notify when that fails.
-- [ ] 7. Retry failed startup, and keep serving when only discovery fails.
-- [ ] 8. Stop polling every 10 seconds while live updates work.
-- [ ] 9. Keep background checks out of the visible status.
-- [ ] 10. Send only changes, newest first, instead of re-reading all history. One incoming text raised four change signals.
-- [ ] 11. Fetch recent messages immediately when a change arrives mid-sync.
-- [ ] 12. Reconnect as soon as the paired phone reappears instead of waiting out the retry delay.
+- [x] 6. Restore sync after an app update, process death, or reboot if the user had it on; notify when that fails.
+- [x] 7. Retry failed startup, and keep serving when only discovery fails.
+- [x] 8. Stop polling every 10 seconds while live updates work.
+- [x] 9. Keep background checks out of the visible status.
+- [x] 10. Send only the newest messages for ordinary changes instead of re-reading all history. The first import saves the newest 200, then the rest from oldest to newest.
+- [x] 11. Fetch recent messages immediately when a change arrives mid-sync.
+- [x] 12. Reconnect as soon as the paired phone reappears instead of waiting out the retry delay.
 
 ## Phase 3 — Everyday behaviour
 
@@ -42,7 +42,7 @@ Work in order, one logical change per commit, with a `worklog.md` entry for each
 - [x] 19. Repair the stale Mac authorization and Android device tests.
 - [x] 20. Fix all Android lint errors.
 - [ ] 21. Repair the local Command Line Tools: Swift 6.3.3 is paired with a 6.4 SDK, and `swift build` fails to start. Needs an administrator. Until then, run the Mac tests with `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`.
-- [ ] 22. Add CI and sync-coordinator tests: reconnecting, unpairing, deletions, large histories.
+- [ ] 22. Add CI. Coordinator tests now cover reconnecting, unpairing, deletions, and changed phones; add large histories.
 
 ## Phase 5 — Release
 

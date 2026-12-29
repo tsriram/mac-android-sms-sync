@@ -426,3 +426,12 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - While codes are hidden, the Mac does not treat recent missing messages as deleted.
 - Validation: 18 Android unit tests and lint passed. All four Mac scripts passed and the app links. On an API 37 emulator with the code filter enabled, the real phone app hid both kinds of code, showed both after approval, recovered from a canceled dialog, and removed the approval through both unpair and Remove All Paired Macs. A script stood in for the Mac app, and a simulated Bluetooth device for its advertising.
 - Not verified: advertising from a real Mac, the macOS Bluetooth prompt, the new Mac notice on screen, or a physical phone (item 0b).
+
+## 2026-12-29 — Keep sync running and make routine checks quiet
+
+- Completed Phase 2, items 6–12.
+- Phone: sync resumes after process death, updates, reboots, and reopening the app until the user pauses it. A notification appears when it cannot. Failed startup and failed discovery retry instead of turning sync off. Provider signals are settled over 300 ms.
+- Mac: live updates replace 10-second polling, routine checks leave the status alone, ordinary changes fetch only recent messages, new messages do not wait for a running pass, and a returning phone reconnects at once.
+- Added `mac/test-coordinator.sh`, which runs the real coordinator against a fake phone in a temporary home folder. It refuses to run against real data, and also covers the Phase 1 recovery logic.
+- Validation: 18 Android unit tests, lint, and the device test passed. On an API 37 emulator, sync returned about 1 second after a process kill and an update, and about 9 seconds after a reboot; it recovered from a busy port and stayed paused after a user pause. All five Mac scripts passed. One text now raises two signals instead of four.
+- Not verified: physical phones, manufacturer battery restrictions, Mac sleep and wake, or the failed-discovery path. A phone that vanishes without closing its connection is noticed within about 45 seconds; polling previously noticed sooner.

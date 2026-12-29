@@ -70,7 +70,7 @@ mac-android-sms-sync/
 6. Read the SMS disclosure, tap **Allow SMS access**, and approve the Android permission request. Installer restrictions can prevent a grant; becoming the default SMS app is not supported.
 7. Tap **Start sync**, then connect your phone and Mac to the same Wi-Fi. When ready, the app shows the phone address.
 
-See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the Play declaration draft, permission inventory, and pending submission gates. Use **Pause sync** in the app or notification to stop. After Android stops the process or the phone restarts, open SMSync and tap **Start sync** again. See [background lifecycle](docs/ANDROID_BACKGROUND.md) for recovery behavior and pending device validation.
+See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the Play declaration draft, permission inventory, and pending submission gates. Use **Pause sync** in the app or notification to stop. Sync resumes by itself after the phone restarts, SMSync updates, or Android ends the process. After a force stop, open SMSync to resume. See [background lifecycle](docs/ANDROID_BACKGROUND.md) for recovery behavior and pending device validation.
 
 ### Mac App
 
@@ -146,6 +146,7 @@ With Apple's Command Line Tools installed (the focused Mac checks do not require
 cd mac
 bash test-auth.sh
 bash test-security.sh
+bash test-coordinator.sh
 bash test-database.sh
 swift build
 ```
