@@ -6,18 +6,21 @@ The detector extracts a named numeric capture rather than depending on the
 position of keyword capture groups. Both keyword-before-code and code-before-keyword
 patterns use that same capture. Patterns are compiled once for reuse by bubbles.
 
-Detection requires a recognized English OTP keyword near an isolated 4–8 digit
-ASCII number. Leading zeros are preserved. Numbers embedded in longer numeric or
-alphanumeric tokens are rejected; the intervening gap is limited to 20 characters,
-contains no numbers, and cannot cross a line break. Recognized keywords include
-OTP, one-time password/code/PIN/pass, verification code, security code, passcode,
-login code, registration code, and activation code. There is no bare-number fallback.
+Three rules run in order, and the first that matches decides:
 
-If the patterns find distinct candidate codes, no Copy code shortcut is offered.
-Repeated matches of the same code are allowed. Bodies over 16,384 UTF-16 units are
-not scanned, bounding work for older imported archives as well as current messages.
-This remains a heuristic: it does not verify sender identity, code validity, or
-expiry, and it does not support every language or alphanumeric code format.
+1. The website format, `@domain #code`.
+2. A direct statement: "code is 1234", "code: 1234", "1234 is your code", or
+   "use 1234 as your code". Letters-and-digits codes are accepted only here.
+3. A keyword within 40 non-digit characters of a number, in the same sentence.
+
+Codes are 4–8 digits, optionally split as `123-456` or prefixed as `G-551204`; the
+separator and prefix are not copied. Amounts, account endings, phone numbers, and
+parts of longer numbers are rejected, as are discount messages and promo, zip, or
+PIN codes. Keywords are English plus the Spanish and Italian words for "code".
+
+If a rule finds different codes, no Copy code shortcut is offered. Bodies over
+16,384 UTF-16 units are not scanned. This remains a heuristic: it does not verify
+the sender, validity, or expiry. Run `bash mac/test-codes.sh` for the samples.
 
 ## Copy feedback
 
