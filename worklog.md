@@ -401,3 +401,15 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Fixed query editing that erased results for whitespace-only changes without changing the trimmed task key. Real query changes, page loads, and data revisions reset selection/results; loading and storage availability gate opening.
 - Validation: final Mac `swift build` and `git diff --check` passed. No tests were added or run; Android was unchanged. Keyboard List navigation/Return, double-click, VoiceOver, compact sizing, appearance, and background refresh acceptance remain pending.
 - Updated TODO and `docs/ACCESSIBILITY.md`. Item 19 remains partial, and release-packaging work remains available to resume after UI polish.
+
+## 2026-12-29 — Prevent data loss and sync dead ends
+
+- Replaced the open backlog with the 2026-12-29 review plan and completed items 1–5, 19, and 20.
+- Large removals: reconciliation refuses to delete 20 or more messages when they are at least a fifth of the phone's saved history. The running total is stored in the checkpoint, so losses spread over pages count. The user can check again, archive the rows, or approve one pass. Smaller deletions still mirror silently.
+- Unpairing: added Forget Anyway and Keep Pairing for a phone that never confirms, allowed unpairing without a known address, saved the address at pairing time, and allowed an unreadable operation record to be discarded.
+- Changed identity: a certificate mismatch is now distinct from an unreachable phone, and offers Pair Again. No credential is sent, and pairing still requires the phone's code.
+- Oversized data: the phone shortens long messages with a visible note, clamps unrepresentable values, ends over-budget pages at the last sent row, and keeps usable contact names. This replaces the earlier rule of failing the whole page.
+- Unreadable history: Start Fresh moves the store files to a `backup-UUID` folder before opening an empty store. A failed move is rolled back.
+- Tests and lint: removed the stale timestamp-sync helper and its test call; the device test now expects a closed transport after revocation; the status receiver is private on every Android version; navigation-bar styling is split for API 27; telephony hardware is optional.
+- Validation: 16 Android unit tests, lint with no errors, and the device test on an API 37 emulator passed. All four Mac scripts passed against the macOS 26.5 SDK, including new removal, archive, fresh-start, and identity checks. The Mac app compiles and links.
+- Not verified: the new Mac dialogs and recovery flows have not been run in the app, and no physical phone was used. `swift build` still fails on this Mac (item 21).
