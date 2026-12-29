@@ -435,3 +435,13 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Added `mac/test-coordinator.sh`, which runs the real coordinator against a fake phone in a temporary home folder. It refuses to run against real data, and also covers the Phase 1 recovery logic.
 - Validation: 18 Android unit tests, lint, and the device test passed. On an API 37 emulator, sync returned about 1 second after a process kill and an update, and about 9 seconds after a reboot; it recovered from a busy port and stayed paused after a user pause. All five Mac scripts passed. One text now raises two signals instead of four.
 - Not verified: physical phones, manufacturer battery restrictions, Mac sleep and wake, or the failed-discovery path. A phone that vanishes without closing its connection is noticed within about 45 seconds; polling previously noticed sooner.
+
+## 2026-12-29 — Improve everyday behaviour
+
+- Completed Phase 3, items 13–18.
+- Phone: messages carry one key per valid number, using the selected country or the SIM's country. Drafts are not sent. Paired Macs lists each Mac with its name and last connection and can remove one.
+- Mac: spellings of one number share a conversation, unsent messages are labeled, search refreshes in place and shows messages after a result, opening a conversation marks it read, the menu bar shows unread messages, and alerts survive reconnects and cover missed texts. Copy Code in alerts is optional and off by default.
+- Rewrote code detection and added `mac/test-codes.sh`. All 26 samples pass; the previous version failed 12 of them.
+- The coordinator test no longer browses the real network, where a nearby phone could change its result.
+- Validation: Android unit tests, lint, and the device test passed, and all six Mac scripts passed. The Mac app links. On an API 37 emulator, grouping keys, the Mac list, and removing one Mac worked. The real Mac thread view was rendered with a temporary database to check search centering, labels, and marking read.
+- Not verified: delivered macOS alerts, the Copy Code button, and the menu bar count in the running app; a real draft or failed text on a phone; Macs paired before this change, which appear as Unnamed Mac.

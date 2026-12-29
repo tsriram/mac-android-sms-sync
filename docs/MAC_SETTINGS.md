@@ -100,24 +100,24 @@ bundle identifier, with manual recovery instructions if opening fails.
 
 Notifications always use a generic title/body. They never contain contact names,
 phone numbers, SMS text, OTPs, message counts, phone identity, or routing metadata.
-There is no preview-content switch, badge, remote push registration, or copy-code
-action in Notification Center. Opening an alert shows the reader, not a particular
+There is no preview-content switch or remote push registration. An optional Copy
+Code action, off by default, copies a detected code that is held only in memory for
+ten minutes; macOS requires the Mac to be unlocked first. It necessarily shows that
+a message contained a code. Opening an alert shows the reader, not a particular
 sensitive message. macOS Focus and alert settings remain authoritative.
 
 The database returns a count only after committing newly inserted incoming unread
-rows. Existing rows and read-status changes do not alert. Eligibility starts after
-the first completed reconciliation in each connection generation and after enabling
-alerts in the current process. Older timestamps and timestamps more than a minute
-in the future are suppressed; phone/Mac clock skew can therefore suppress alerts.
-Recent preview inserts can alert after baseline establishment, but authoritative
-re-import of those rows cannot duplicate the alert. New connection generations
-silence their first pass; socket recovery within the same generation can alert for
-new eligible rows. This is a best-effort convenience, not an exactly-once inbox.
+rows. Existing rows and read-status changes do not alert. A text is eligible when it
+is dated after alerts were enabled and after the last completed full pass, less five
+minutes for clock differences. That time is saved, so texts that arrived while the
+phone was out of reach or SMSync was closed still alert, and the first import stays
+silent. Timestamps more than five minutes in the future are suppressed. Reconnecting
+does not clear an alert. This is a best-effort convenience, not an exactly-once inbox.
 
 One owned task coalesces eligible arrivals over two seconds and replaces a single
 SMSync notification. Delivery rechecks macOS authorization, preference, connection/
 preference revision, and foreground state. The app suppresses foreground banners.
-Opening the app, pausing/disconnecting, disabling notifications, or Clear SMSync
+Opening the app, pausing, deleting data, unpairing, disabling notifications, or Clear SMSync
 Notifications invalidates queued work and clears the app-owned notification. Late
 OS submissions receive cleanup after completion; an alert already accepted or
 presented by macOS cannot be retroactively prevented. Saved history is unchanged.

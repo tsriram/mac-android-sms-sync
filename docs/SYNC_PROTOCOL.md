@@ -39,6 +39,12 @@ Existing messages have no trustworthy phone identity. They remain separate, labe
 
 Both application builds compile. No tests or runtime migration/recovery scenarios were run for this change. Release validation still needs interrupted pages and saves, provider failures, tied timestamps, concurrent edits/deletions, provider reset/empty history, multiple phone identities, legacy-store migration, and large-history behavior. Item 6 tracks the remaining runtime persistence validation; item 7 tracks the full cancellation audit.
 
+## Conversation keys and drafts
+
+A message may include `key`, the E.164 form of its number, when the phone can validate it using the selected country or its SIM's country. The Mac groups by `key`, or by exact address when it is absent. `/api/info` includes `numberRegion`; when it changes, the Mac runs a full pass so saved messages regroup. Read state is kept. The phone omits drafts from pages, previews, and totals.
+
+`POST /api/pair` accepts an optional percent-encoded `X-SMSync-Mac-Name` header, shown only in the phone's Paired Macs list.
+
 ## Recent-message preview
 
 Updated Android advertises `recentPreview: true`. Authenticated `GET /api/recent` returns at most 200 recent-by-date messages, sorted by ID in a validated page envelope. Its interval is **not authoritative**: the Mac uses it only for upserts before reconciliation. It never deletes missing IDs, changes an existing checkpoint, or records completion. Optional preview failure falls back to normal reconciliation; authorization, cancellation, and storage failures still stop work. See [large-history performance](LARGE_HISTORY.md).

@@ -30,12 +30,12 @@ Work in order, one logical change per commit, with a `worklog.md` entry for each
 
 ## Phase 3 — Everyday behaviour
 
-- [ ] 13. Group conversations by normalized number.
-- [ ] 14. Hide drafts and label failed or unsent messages; both currently show as received.
-- [ ] 15. Improve code detection; 8 of 12 typical messages were missed.
-- [ ] 16. Keep search results on screen while an import refreshes them.
-- [ ] 17. Keep unread alerts across reconnects, and alert for texts that arrived while disconnected.
-- [ ] 18. Mark read on open, menu bar unread count, optional Copy Code notification action, messages after a search result, and a per-Mac list on the phone.
+- [x] 13. Group conversations by normalized number.
+- [x] 14. Hide drafts and label failed or unsent messages; both currently show as received.
+- [x] 15. Improve code detection; 8 of 12 typical messages were missed.
+- [x] 16. Keep search results on screen while an import refreshes them.
+- [x] 17. Keep unread alerts across reconnects, and alert for texts that arrived while disconnected.
+- [x] 18. Mark read on open, menu bar unread count, optional Copy Code notification action, messages after a search result, and a per-Mac list on the phone.
 
 ## Phase 4 — Tests
 

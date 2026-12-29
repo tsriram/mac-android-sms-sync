@@ -27,13 +27,27 @@ Repeated refreshes replace the pending page rather than accumulating messages.
 Unchanged results do not trigger scrolling, and progress overlays do not resize
 the reading viewport.
 
+## Grouping, states, and search results
+
+Conversations group by the phone's `key` for a number, so different spellings of one
+valid number join. Sender IDs, short codes, and numbers the phone cannot validate
+group by exact address. Archives keep their original grouping.
+
+Failed, sending, and draft messages appear on the outgoing side with their own label.
+Current phone versions do not send drafts at all.
+
+A search result opens centered, with up to 24 later messages. Newer Messages continues
+from there without a gap. Search results refresh in place while messages are saved.
+
 ## Local read state
 
-Mark Read on Mac acknowledges all saved incoming messages in the selected
-conversation. Opening or scrolling a page alone does not acknowledge unseen
-history. A sidebar unread indicator means an incoming message is unread on the
-phone and has not been acknowledged on this Mac. Outgoing/draft messages do not
-contribute to the indicator. No read-status write is sent to Android.
+A conversation is acknowledged after its latest messages have been on screen in the
+active window for about half a second. Older pages, search results, and background
+windows do not acknowledge anything. Mark Read on Mac does the same on request, and
+Mark All Read in the menu covers the paired phone. The menu bar shows the paired
+phone's unread total, up to 99+, and can be hidden. A sidebar unread indicator means
+an incoming message is unread on the phone and has not been acknowledged on this Mac.
+Outgoing messages do not contribute to the indicator. No read-status write is sent to Android.
 
 Schema 5 adds a false-by-default localRead flag to each message. Existing histories
 retain their phone read status when migrated; staged migration recognizes schemas

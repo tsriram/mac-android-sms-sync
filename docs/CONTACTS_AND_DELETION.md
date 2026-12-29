@@ -17,9 +17,9 @@ failed/denied requests preserve saved names and show a stale-name warning.
 Matching removes basic visual separators but preserves the entire number and
 its leading `+`. Alphanumeric sender IDs, extensions, and malformed numbers do
 not match. Conflicting names for the same normalized number are not used. There
-is no suffix matching or guessed national formatting. Android offers an explicit
-**Contact number country** picker; it defaults to unset, rather than guessing
-from language, SIM, or roaming network. Select the country used by local
+is no suffix matching. The **Country for local numbers** picker defaults to
+Automatic, which uses the SIM's country; language and roaming networks are never
+used. Without a SIM or a selection, local numbers match exactly. Select the country used by local
 numbers, then use Sync Now on the Mac (or wait for the contact refresh).
 
 Android uses pinned [Google libphonenumber 9.0.40](https://github.com/google/libphonenumber/releases/tag/v9.0.40)

@@ -119,7 +119,7 @@ Tap **Show Pairing Code** on your phone and enter the complete `SMSYNC1:…` cod
 
 Update both apps together and pair again after upgrading from the plaintext prototype. Old credentials and old PINs are intentionally rejected; the Mac removes its legacy UserDefaults token. A changed or reinstalled phone also needs explicit pairing again.
 
-To revoke access, choose **Unpair Phone…** in the Mac menu bar while the phone is online, or **Remove All Paired Macs** on Android. Revocation rejects further access and closes live connections; it cannot retract data already received or in flight. Stored message history stays on the Mac until you clear it.
+To revoke access, choose **Unpair Phone…** in the Mac menu bar while the phone is online, or **Paired Macs…** on Android to remove one or all of them. Revocation rejects further access and closes live connections; it cannot retract data already received or in flight. Stored message history stays on the Mac until you clear it.
 
 See [SECURITY.md](SECURITY.md) for the trust model and validation details. Public-release work remains tracked in [TODO.md](TODO.md).
 
@@ -146,6 +146,7 @@ With Apple's Command Line Tools installed (the focused Mac checks do not require
 cd mac
 bash test-auth.sh
 bash test-security.sh
+bash test-codes.sh
 bash test-coordinator.sh
 bash test-database.sh
 swift build
