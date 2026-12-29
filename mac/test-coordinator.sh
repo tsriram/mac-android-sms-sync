@@ -1,5 +1,6 @@
 #!/bin/bash
 # Runs the real sync coordinator against a fake phone on this Mac, with a temporary home folder.
+# Give a message count, such as 50000, to test a large history instead of the ordinary scenarios.
 set -euo pipefail
 cd "$(dirname "$0")"
 test_build_dir=$(mktemp -d "${TMPDIR:-/tmp}/smsync-coordinator-tests.XXXXXX")
@@ -25,10 +26,12 @@ fixture_pid=$!
 sources=()
 while IFS= read -r -d '' file; do sources+=("$file"); done \
     < <(find SMSync -name '*.swift' ! -name SMSyncApp.swift -print0)
+optimize=(-Onone)
+if [ $# -gt 0 ]; then optimize=(-O); fi # Measure what people run.
 # DEBUG selects the file-based pairing store, so the login Keychain is never touched.
-xcrun swiftc -parse-as-library -swift-version 5 -D DEBUG "${sources[@]}" Tests/SyncCoordinatorTests.swift \
+xcrun swiftc -parse-as-library -swift-version 5 "${optimize[@]}" -D DEBUG "${sources[@]}" Tests/SyncCoordinatorTests.swift \
     -module-name SMSyncCoordinatorTests -o "$test_build_dir/smsync-coordinator-tests" 2>&1 | { grep -E "error:" || true; }
 mkdir -p "$test_build_dir/home/Library/Application Support" "$test_build_dir/home/Library/Preferences"
 read -r port control < "$test_build_dir/ports"
 CFFIXED_USER_HOME="$test_build_dir/home" "$test_build_dir/smsync-coordinator-tests" \
-    "$port" "$control" "$fingerprint" "$test_build_dir/home"
+    "$port" "$control" "$fingerprint" "$test_build_dir/home" "$@"

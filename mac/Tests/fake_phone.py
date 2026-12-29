@@ -3,6 +3,7 @@
 Serves the phone's HTTPS/WSS protocol on one port and a plain test-control endpoint on another.
 """
 import base64
+import bisect
 import hashlib
 import http.server
 import json
@@ -19,13 +20,23 @@ root = Path(sys.argv[1])
 TOKEN = "a" * 64
 lock = threading.RLock()
 messages = {}
-state = {"revision": 0, "delay": 0.0, "codesDelayed": False, "region": None, "macName": None}
+state = {"revision": 0, "delay": 0.0, "codesDelayed": False, "region": None, "macName": None, "senders": 0}
 requests = []
 sockets = set()
 phone = None
 
 
+def digest():
+    """Fingerprint of the whole history, computed the same way by the Mac test."""
+    with lock:
+        lines = [f"{i}|{m['address']}|{m['body']}" for i, m in sorted(messages.items())]
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
 def row(i):
+    if state["senders"]:
+        return {"id": i, "address": f"+1555{i * 7919 % state['senders']:07d}", "body": f"message {i} " + "text " * (i % 40),
+                "date": 1_600_000_000_000 + i // 3 * 1000, "type": 2 if i % 5 == 0 else 1, "read": True}
     return {"id": i, "address": f"+1555{i % 7:07d}", "body": f"message {i}", "date": 1_700_000_000_000 + i * 1000,
             "type": 1, "read": True}
 
@@ -93,7 +104,7 @@ class Phone(http.server.BaseHTTPRequestHandler):
             if parts.path == "/api/sync":
                 after = query["after"]
                 upper = query.get("upper", ids[-1] if ids else 0)
-                found = [i for i in ids if after < i <= upper]
+                found = ids[bisect.bisect_right(ids, after):bisect.bisect_right(ids, upper)]
                 page = found[:200]
                 more = len(found) > 200
                 body = {"protocol": 2, "after": after, "upper": upper, "next": page[-1] if more else upper,
@@ -176,6 +187,11 @@ class Control(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         command = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         with lock:
+            state["senders"] = command.get("senders", state["senders"])
+            for i in range(1, command.get("fill", 0) + 1):
+                messages[i] = row(i)
+            for i in command.get("edit", []):
+                messages[i] = messages[i] | {"body": f"edited {i}"}
             for i in command.get("add", []):
                 messages[i] = row(i)
             for i in command.get("remove", []):
@@ -197,7 +213,8 @@ class Control(http.server.BaseHTTPRequestHandler):
         seen = list(requests)
         if command.get("forget"):
             requests.clear()
-        data = json.dumps({"requests": seen, "live": len(sockets), "macName": state["macName"]}).encode()
+        data = json.dumps({"requests": seen, "live": len(sockets), "macName": state["macName"],
+                           "digest": digest() if command.get("digest") else ""}).encode()
         self.send_response(200)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()

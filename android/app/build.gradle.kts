@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.smsync"
     compileSdk = 36
+    useLibrary("android.test.mock")
 
     defaultConfig {
         applicationId = "com.smsync"

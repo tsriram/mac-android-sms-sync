@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 
 private struct Failure: Error, CustomStringConvertible { let description: String }
@@ -15,7 +16,7 @@ struct SyncCoordinatorTests {
     static func main() async {
         do {
             try isolation()
-            try await run()
+            if CommandLine.arguments.count > 5 { try await largeHistory(Int(CommandLine.arguments[5])!) } else { try await run() }
             UserDefaults.standard.removePersistentDomain(forName: "smsync-coordinator-tests")
             print("All sync coordinator tests passed.")
             exit(0)
@@ -42,13 +43,13 @@ struct SyncCoordinatorTests {
     }
 
     @discardableResult
-    static func phone(_ command: [String: Any]) async throws -> (requests: [String], live: Int) {
+    static func phone(_ command: [String: Any]) async throws -> (requests: [String], live: Int, digest: String) {
         var request = URLRequest(url: control)
         request.httpMethod = "POST"
         request.httpBody = try JSONSerialization.data(withJSONObject: command)
         let (data, _) = try await URLSession.shared.data(for: request)
         let reply = try JSONSerialization.jsonObject(with: data) as! [String: Any]
-        return (reply["requests"] as! [String], reply["live"] as! Int)
+        return (reply["requests"] as! [String], reply["live"] as! Int, reply["digest"] as! String)
     }
 
     static func wait(_ what: String, _ seconds: Double = 10, until condition: () -> Bool) async throws {
@@ -62,6 +63,94 @@ struct SyncCoordinatorTests {
     static func saved() -> Int { (try? database.latestMessageCount(deviceID: fingerprint)) ?? -1 }
     static var live: Bool { if case .connected = model.connectionState { return !model.isSyncInProgress }; return false }
     static func syncs(_ requests: [String]) -> Int { requests.filter { $0.hasPrefix("/api/sync") }.count }
+
+    /// Reads every message back the way the app does: conversation by conversation, page by page.
+    static func savedDigest() async throws -> String {
+        var lines: [Int64: String] = [:]
+        for conversation in database.conversations {
+            var before: SMSDatabase.MessageCursor?
+            repeat {
+                let page = try await database.messagePage(thread: conversation.id, before: before)
+                for message in page.messages {
+                    try check(lines.updateValue("\(message.id)|\(message.address)|\(message.body)", forKey: message.id) == nil,
+                              "Message \(message.id) was shown twice")
+                }
+                before = page.older
+            } while before != nil
+        }
+        let text = lines.keys.sorted().map { lines[$0]! }.joined(separator: "\n")
+        return SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    static func matchesPhone(_ what: String) async throws {
+        let expected = try await phone(["digest": true]).digest
+        let end = Date().addingTimeInterval(10) // The sidebar follows a save by about 250 ms.
+        while try await savedDigest() != expected {
+            if Date() > end { throw Failure(description: "Saved messages differ from the phone after \(what)") }
+            try await Task.sleep(nanoseconds: 300_000_000)
+        }
+    }
+
+    /// Limits are several times what a normal Mac needs; they catch runaway growth, not small slowdowns.
+    static func largeHistory(_ count: Int) async throws {
+        try await wait("storage") { database.isReady && !model.maintenanceBlocked }
+        try await phone(["senders": 2000, "fill": count])
+        var stall = 0.0
+        let heartbeat = Task { @MainActor in
+            while !Task.isCancelled {
+                let start = Date()
+                try? await Task.sleep(nanoseconds: 10_000_000)
+                stall = max(stall, Date().timeIntervalSince(start) - 0.01)
+            }
+        }
+        let started = Date()
+        model.connectManually(to: "127.0.0.1:\(port)")
+        try await wait("pairing") { model.showPairingSheet }
+        model.completePairing(code: "SMSYNC1:\(fingerprint):123456")
+        try await wait("the first tenth", 60) { saved() > count / 10 }
+        let newest = Int64(count + 1)
+        func hasNewest() async throws -> Bool {
+            try await database.searchMessages("message \(newest) ", after: nil).hits.contains { $0.cursor.messageID == newest }
+        }
+        // One edit and one deletion behind the import, and one of each ahead of it.
+        try await phone(["add": [count + 1], "edit": [10, count - 1000], "remove": [20] + Array((count - 2010)...(count - 2001)),
+                         "changed": true, "hint": true])
+        let sent = Date()
+        while !(try await hasNewest()) {
+            try check(Date().timeIntervalSince(sent) < 10, "A new text waited for the import")
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        let arrival = Date().timeIntervalSince(sent)
+        try check(model.isSyncInProgress, "The import finished before the new text could interrupt it")
+
+        // Lose the phone part-way. The import must continue, not start over.
+        try await wait("the halfway point", 60) { saved() > count / 2 }
+        try await phone(["stop": true, "forget": true])
+        try await wait("the lost phone", 20) { if case .recovering = model.connectionState { return true }; return false }
+        try await phone(["start": "phone", "forget": true])
+        model.phonesDiscovered([.init(name: "Fake phone", hostName: "127.0.0.1", port: port, fingerprint: fingerprint, serviceID: "test")])
+        try await wait("the import", 120) { live && saved() == count - 10 }
+        let took = Date().timeIntervalSince(started)
+        let resumed = try await phone([:]).requests.first { $0.hasPrefix("/api/sync") } ?? ""
+        try check(!resumed.contains("after=0&") && !resumed.hasSuffix("after=0"), "The import started over: \(resumed)")
+        try await matchesPhone("the import")
+        print("PASS: \(count) messages imported and matched in \(String(format: "%.0f", took))s; a new text arrived in \(String(format: "%.1f", arrival))s")
+
+        try await phone(["add": [count + 2], "changed": true, "hint": true])
+        try await wait("a later text", 10) { saved() == count - 9 }
+        try await wait("idle") { live }
+        try await phone(["edit": [30], "remove": [40], "changed": true, "hint": true])
+        try await wait("a later deletion", 60) { live && saved() == count - 10 }
+        try await matchesPhone("later changes")
+        print("PASS: later arrivals, edits and deletions match")
+        heartbeat.cancel()
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        let memory = Int(usage.ru_maxrss) / 1_048_576
+        print("Longest pause of the interface: \(Int(stall * 1000)) ms. Peak memory: \(memory) MB.")
+        try check(took < 120 && memory < 700 && stall < 2, "Large histories use too much time or memory")
+        print("PASS: time, memory and responsiveness limits")
+    }
 
     static func run() async throws {
         try await wait("storage") { database.isReady && !model.maintenanceBlocked }
