@@ -9,6 +9,7 @@ import http.server
 import json
 from pathlib import Path
 import socket
+import socketserver
 import ssl
 import struct
 import sys
@@ -152,6 +153,11 @@ class Phone(http.server.BaseHTTPRequestHandler):
 
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
+
+    def server_bind(self):
+        # The standard version also looks up this machine's name, which can take many seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def handle_error(self, *_args):
         pass  # Dropped connections are part of the scenarios.

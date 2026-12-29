@@ -32,6 +32,10 @@ if [ $# -gt 0 ]; then optimize=(-O); fi # Measure what people run.
 xcrun swiftc -parse-as-library -swift-version 5 "${optimize[@]}" -D DEBUG "${sources[@]}" Tests/SyncCoordinatorTests.swift \
     -module-name SMSyncCoordinatorTests -o "$test_build_dir/smsync-coordinator-tests" 2>&1 | { grep -E "error:" || true; }
 mkdir -p "$test_build_dir/home/Library/Application Support" "$test_build_dir/home/Library/Preferences"
+for _ in {1..300}; do
+    if [ -f "$test_build_dir/ports" ]; then break; fi
+    sleep 0.1
+done
 read -r port control < "$test_build_dir/ports"
 CFFIXED_USER_HOME="$test_build_dir/home" "$test_build_dir/smsync-coordinator-tests" \
     "$port" "$control" "$fingerprint" "$test_build_dir/home" "$@"
