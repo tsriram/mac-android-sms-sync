@@ -574,7 +574,9 @@ class SMSDatabase: ObservableObject {
         // Two grouped SQL reads replace three queries per sender. Only fetch message
         // bodies for the latest rows, in bounded batches, rather than loading history.
         let filter = threads.map { ids in
-            NSCompoundPredicate(orPredicateWithSubpredicates: ids.sorted().map(threadPredicate))
+            // One list, not a chain of ORs: SQLite rejects expressions more than 1,000 deep.
+            ids.contains("unknown") ? NSPredicate(format: "threadHash == nil OR threadHash IN %@", ids)
+                : NSPredicate(format: "threadHash IN %@", ids)
         }
         func aggregate(_ name: String, function: String, key: String, type: NSAttributeType) -> NSExpressionDescription {
             let expression = NSExpressionDescription()
