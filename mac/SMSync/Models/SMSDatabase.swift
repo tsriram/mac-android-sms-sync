@@ -27,7 +27,12 @@ class SMSDatabase: ObservableObject {
         var errorDescription: String? { message }
     }
 
-    init() { Task { await retryOpen() } }
+    private let databaseURL: URL?
+
+    init(storeURL: URL? = SMSDatabase.storeURL, automaticallyOpen: Bool = true) {
+        databaseURL = storeURL
+        if automaticallyOpen { Task { await retryOpen() } }
+    }
 
     func retryOpen() async {
         guard !isOpening else { return }
@@ -39,7 +44,8 @@ class SMSDatabase: ObservableObject {
         defer { isOpening = false }
         do {
             if container == nil {
-                let loaded = try await Task.detached(priority: .userInitiated) { try Self.openStore() }.value
+                let url = databaseURL
+                let loaded = try await Task.detached(priority: .userInitiated) { try Self.openStore(at: url) }.value
                 container = loaded
                 syncContext = loaded.newBackgroundContext()
                 readContext = loaded.newBackgroundContext()
@@ -89,10 +95,10 @@ class SMSDatabase: ObservableObject {
             .appendingPathComponent("SMSync", isDirectory: true).appendingPathComponent("SMSync.sqlite")
     }
 
-    private nonisolated static func openStore() throws -> NSPersistentContainer {
+    private nonisolated static func openStore(at storeURL: URL?) throws -> NSPersistentContainer {
         guard let url = storeURL else { throw StorageFailure(message: "The local data folder is unavailable.") }
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let model = makeModel(version: 5)
+        let model = makeModel(version: 6)
         try migrateStore(at: url, to: model)
         return try loadStore(at: url, model: model)
     }
@@ -121,7 +127,7 @@ class SMSDatabase: ObservableObject {
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         let metadata = try NSPersistentStoreCoordinator.metadataForPersistentStore(ofType: NSSQLiteStoreType, at: url)
         if destination.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata) { return }
-        guard let source = [makeModel(version: 1), makeModel(version: 2), makeModel(version: 3), makeModel(version: 4)].first(where: {
+        guard let source = [makeModel(version: 1), makeModel(version: 2), makeModel(version: 3), makeModel(version: 4), makeModel(version: 5)].first(where: {
             $0.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata)
         }) else { throw StorageFailure(message: "This history uses an unsupported format. Use a compatible SMSync version. Your history has not been reset.") }
 
@@ -131,7 +137,7 @@ class SMSDatabase: ObservableObject {
         defer { try? FileManager.default.removeItem(at: work) }
         let stageURL = work.appendingPathComponent("stage.sqlite")
         let finalURL = work.appendingPathComponent("ready.sqlite")
-        let alreadyConstrained = [makeModel(version: 3), makeModel(version: 4)].contains {
+        let alreadyConstrained = [makeModel(version: 3), makeModel(version: 4), makeModel(version: 5)].contains {
             $0.isConfiguration(withName: nil, compatibleWithStoreMetadata: metadata)
         }
         let stageModel = alreadyConstrained ? source : makeModel(version: 2)
@@ -256,6 +262,19 @@ class SMSDatabase: ObservableObject {
             let localRead = NSAttributeDescription(name: "localRead", type: .booleanAttributeType, optional: false)
             localRead.defaultValue = false
             messageEntity.properties.append(localRead)
+        }
+        if version >= 6 {
+            // Assigning entity.properties clears indexes. Declare them only after
+            // all attributes have been installed; retain the exact old models above.
+            messageEntity.versionHashModifier = "indexed-v6"
+            messageEntity.indexes = [
+                NSFetchIndexDescription(name: "message_device_id", elements: ["deviceID", "id"].map {
+                    NSFetchIndexElementDescription(property: messageEntity.propertiesByName[$0]!, collationType: .binary)
+                }),
+                NSFetchIndexDescription(name: "message_thread_date_id", elements: ["threadHash", "date", "id"].map {
+                    NSFetchIndexElementDescription(property: messageEntity.propertiesByName[$0]!, collationType: .binary)
+                })
+            ]
         }
         let model = NSManagedObjectModel()
         model.entities = [messageEntity, syncStateEntity]
@@ -429,29 +448,59 @@ class SMSDatabase: ObservableObject {
     }
 
     private nonisolated static func fetchConversations(in context: NSManagedObjectContext, threads: Set<String>? = nil) throws -> [Conversation] {
-        let ids: Set<String>
-        if let threads { ids = threads }
-        else {
-            let request = NSFetchRequest<NSDictionary>(entityName: "SMSMessageEntity")
-            request.resultType = .dictionaryResultType
-            request.propertiesToFetch = ["threadHash"]
-            request.returnsDistinctResults = true
-            ids = Set(try context.fetch(request).map { $0["threadHash"] as? String ?? "unknown" })
+        if let threads, threads.isEmpty { return [] }
+        // Two grouped SQL reads replace three queries per sender. Only fetch message
+        // bodies for the latest rows, in bounded batches, rather than loading history.
+        let filter = threads.map { ids in
+            NSCompoundPredicate(orPredicateWithSubpredicates: ids.sorted().map(threadPredicate))
         }
+        func aggregate(_ name: String, function: String, key: String, type: NSAttributeType) -> NSExpressionDescription {
+            let expression = NSExpressionDescription()
+            expression.name = name
+            expression.expression = NSExpression(forFunction: function, arguments: [NSExpression(forKeyPath: key)])
+            expression.expressionResultType = type
+            return expression
+        }
+        let count = aggregate("messageCount", function: "count:", key: "id", type: .integer64AttributeType)
+        let latest = aggregate("latestDate", function: "max:", key: "date", type: .dateAttributeType)
+        let request = NSFetchRequest<NSDictionary>(entityName: "SMSMessageEntity")
+        request.resultType = .dictionaryResultType
+        request.propertiesToGroupBy = ["threadHash"]
+        request.propertiesToFetch = ["threadHash", count, latest]
+        request.predicate = filter
+        var totals: [String: (count: Int, date: Date)] = [:]
+        for row in try context.fetch(request) {
+            let id = row["threadHash"] as? String ?? "unknown"
+            let previous = totals[id]
+            totals[id] = ((previous?.count ?? 0) + ((row["messageCount"] as? NSNumber)?.intValue ?? 0),
+                          max(previous?.date ?? .distantPast, row["latestDate"] as? Date ?? .distantPast))
+        }
+        request.propertiesToFetch = ["threadHash", count]
+        let unreadFilter = NSPredicate(format: "type == 1 AND read == NO AND localRead == NO")
+        request.predicate = filter.map { NSCompoundPredicate(andPredicateWithSubpredicates: [$0, unreadFilter]) } ?? unreadFilter
+        var unread: [String: Int] = [:]
+        for row in try context.fetch(request) {
+            unread[row["threadHash"] as? String ?? "unknown", default: 0] += (row["messageCount"] as? NSNumber)?.intValue ?? 0
+        }
+        let ids = totals.keys.sorted()
         var result: [Conversation] = []
-        for id in ids {
-            let request = SMSMessageEntity.fetchRequest()
-            request.predicate = threadPredicate(id)
-            let count = try context.count(for: request)
-            guard count > 0 else { continue }
-            request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [threadPredicate(id), NSPredicate(format: "type == 1 AND read == NO AND localRead == NO")])
-            let unread = try context.count(for: request)
-            request.predicate = threadPredicate(id)
-            request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false), NSSortDescriptor(key: "id", ascending: false)]
-            request.fetchLimit = 1
-            guard let row = try context.fetch(request).first else { continue }
-            result.append(Conversation(id: id, contactName: row.address ?? "Unknown", preview: String((row.body ?? "").prefix(240)),
-                lastMessageDate: row.date ?? .distantPast, messageCount: count, unreadCount: unread))
+        for start in stride(from: 0, to: ids.count, by: 128) {
+            let batch = ids[start..<min(start + 128, ids.count)]
+            let messages = SMSMessageEntity.fetchRequest()
+            messages.predicate = NSCompoundPredicate(orPredicateWithSubpredicates: batch.map { id in
+                NSCompoundPredicate(andPredicateWithSubpredicates: [threadPredicate(id),
+                    NSPredicate(format: "date == %@", totals[id]!.date as NSDate)])
+            })
+            messages.sortDescriptors = [NSSortDescriptor(key: "id", ascending: false)]
+            messages.returnsObjectsAsFaults = false
+            var seen = Set<String>()
+            for row in try context.fetch(messages) {
+                let id = row.threadHash ?? "unknown"
+                guard seen.insert(id).inserted, let total = totals[id] else { continue }
+                result.append(Conversation(id: id, contactName: row.address ?? "Unknown",
+                    preview: String((row.body ?? "").prefix(240)), lastMessageDate: total.date,
+                    messageCount: total.count, unreadCount: unread[id] ?? 0))
+            }
             context.reset()
         }
         return result.sorted { $0.lastMessageDate == $1.lastMessageDate ? $0.id < $1.id : $0.lastMessageDate > $1.lastMessageDate }
@@ -525,33 +574,39 @@ class SMSDatabase: ObservableObject {
     func messagePage(thread: String, before: MessageCursor?, through: MessageCursor? = nil) async throws -> MessagePage {
         guard isReady, let reader = threadContext else { throw StorageFailure(message: "Local history is unavailable.") }
         let generation = readGeneration
+        let ticket = SyncSession()
         do {
-            let page = try await reader.perform {
-                reader.reset()
-                let request = SMSMessageEntity.fetchRequest()
-                var predicates = [Self.threadPredicate(thread)]
-                if let before {
-                    predicates.append(NSPredicate(format: "date < %@ OR (date == %@ AND id < %lld)", before.date as NSDate, before.date as NSDate, before.id))
-                }
-                if before == nil, let through {
-                    predicates.append(NSPredicate(format: "date < %@ OR (date == %@ AND id <= %lld)", through.date as NSDate, through.date as NSDate, through.id))
-                }
-                request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
-                request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false), NSSortDescriptor(key: "id", ascending: false)]
-                request.fetchLimit = 201
-                let rows = try reader.fetch(request)
-                let selected = Array(rows.prefix(200))
-                let older = rows.count > 200 ? selected.last.map { MessageCursor(date: $0.date ?? .distantPast, id: $0.id) } : nil
-                let messages = try selected.reversed().map { row -> SMSMessage in
-                    let milliseconds = ((row.date?.timeIntervalSince1970 ?? 0) * 1000).rounded()
-                    guard milliseconds.isFinite, (-62_135_596_800_000...253_402_300_799_999).contains(milliseconds) else {
-                        throw StorageFailure(message: "Local history contains an invalid message date.")
+            let page = try await withTaskCancellationHandler {
+                try await reader.perform {
+                    try ticket.withActive {}
+                    reader.reset()
+                    defer { reader.reset() }
+                    let request = SMSMessageEntity.fetchRequest()
+                    var predicates = [Self.threadPredicate(thread)]
+                    if let before {
+                        predicates.append(NSPredicate(format: "date < %@ OR (date == %@ AND id < %lld)", before.date as NSDate, before.date as NSDate, before.id))
                     }
-                    return SMSMessage(id: row.id, address: row.address ?? "", body: row.body ?? "", date: Int64(milliseconds), type: Int(row.type), read: row.read)
+                    if before == nil, let through {
+                        predicates.append(NSPredicate(format: "date < %@ OR (date == %@ AND id <= %lld)", through.date as NSDate, through.date as NSDate, through.id))
+                    }
+                    request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
+                    request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false), NSSortDescriptor(key: "id", ascending: false)]
+                    request.fetchLimit = 51
+                    request.returnsObjectsAsFaults = false
+                    let rows = try reader.fetch(request)
+                    try ticket.withActive {}
+                    let selected = Array(rows.prefix(50))
+                    let older = rows.count > 50 ? selected.last.map { MessageCursor(date: $0.date ?? .distantPast, id: $0.id) } : nil
+                    let messages = try selected.reversed().map { row -> SMSMessage in
+                        let milliseconds = ((row.date?.timeIntervalSince1970 ?? 0) * 1000).rounded()
+                        guard milliseconds.isFinite, (-62_135_596_800_000...253_402_300_799_999).contains(milliseconds) else {
+                            throw StorageFailure(message: "Local history contains an invalid message date.")
+                        }
+                        return SMSMessage(id: row.id, address: row.address ?? "", body: row.body ?? "", date: Int64(milliseconds), type: Int(row.type), read: row.read)
+                    }
+                    return MessagePage(messages: messages, older: older)
                 }
-                reader.reset()
-                return MessagePage(messages: messages, older: older)
-            }
+            } onCancel: { ticket.invalidate() }
             try Task.checkCancellation()
             guard generation == readGeneration else { throw CancellationError() }
             return page
@@ -688,3 +743,14 @@ extension String {
         return hash.map { String(format: "%02x", $0) }.joined()
     }
 }
+
+#if SMSYNC_DATABASE_TEST
+extension SMSDatabase {
+    nonisolated static func testStore(at url: URL, version: Int) throws -> NSPersistentContainer {
+        try loadStore(at: url, model: makeModel(version: version))
+    }
+    nonisolated static func closeTestStore(_ container: NSPersistentContainer) throws {
+        try detach(container)
+    }
+}
+#endif

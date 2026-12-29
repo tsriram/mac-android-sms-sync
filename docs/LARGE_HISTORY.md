@@ -2,17 +2,17 @@
 
 ## Local history
 
-The sidebar holds value-type conversation summaries: address, a preview capped at 240 characters, most recent date, total count, and unread count. It no longer retains every message body or sorts a whole thread to draw a row. Startup reads distinct thread IDs and builds summaries with database counts and one latest-row fetch per thread on a background context.
+The sidebar holds value-type conversation summaries: address, a preview capped at 240 characters, most recent date, total count, and unread count. It no longer retains every message body or sorts a whole thread to draw a row. Startup builds summaries using two grouped reads and batched latest-row fetches on a background context.
 
 Imports compare existing values and leave unchanged messages untouched. Only threads affected by an insertion, edit, move, or deletion are refreshed. Summary refreshes coalesce over 250 milliseconds and retain one in-flight read plus a set of pending thread IDs. Summary merging/sorting also runs off the UI actor. UI publication happens once per batch. Each changed thread has a revision so unrelated imports do not reload the selected thread.
 
-Schema 4 adds composite indexes for `(deviceID, id)` and `(threadHash, date, id)`. Version 3 stores use a staged migration without legacy normalization; older stores retain the existing preservation/archive path. The new store must open and retain the input message count before replacement. Runtime migration/index validation is still required.
+Schema 6 restores composite indexes for `(deviceID, id)` and `(threadHash, date, id)` that were inadvertently removed from the v5 model when its properties changed. Version 3–5 stores use a staged migration without legacy normalization; older stores retain the existing preservation/archive path. The new store must open and retain the input message count before replacement. See [measured performance and migration validation](MAC_DATABASE_PERFORMANCE.md).
 
 ## Thread pages
 
-A selected thread loads at most 200 messages, plus a one-row lookahead, on its own background context. It is not queued behind summary rebuilding. The cursor uses date plus ID, matching deterministic sort order. Older/Newer/Latest controls replace the window rather than accumulating the entire thread. Navigation retains only cursor metadata. Lazy layout renders groups as needed; stable group IDs distinguish equal timestamps. Day groups flush before inserting a new day separator.
+A selected thread loads at most 50 messages, plus a one-row lookahead, on its own background context. It is not queued behind summary rebuilding. The cursor uses date plus ID, matching deterministic sort order. Older/Newer/Latest controls replace the window rather than accumulating the entire thread. Navigation retains only cursor metadata. Lazy layout renders groups as needed; stable group IDs distinguish equal timestamps. Day groups flush before inserting a new day separator.
 
-Reading older pages does not force a return to the latest page when another thread changes. Updating the same window keeps its scroll container; explicit page navigation starts a new window. Full scroll-following behavior and conversation interactions still belong to item 16. Sidebar search covers displayed names/addresses and the summary preview; full-history search remains item 17.
+Reading older pages does not force a return to the latest page when another thread changes. Updating the same window keeps its scroll container; explicit page navigation starts a new window. Full scroll-following behavior and conversation interactions still belong to item 16. Unified sidebar search covers sender names/numbers and saved message content.
 
 ## Sync traffic and recent messages
 
@@ -26,7 +26,7 @@ Android requests provider-side row limits for recent and sync queries, while sti
 
 This is not a durable Android change journal. Changed histories still transfer a complete bounded traversal so old edits and deletions reconcile correctly. Changes missed by the observer can wait until the safety pass plus its duration. An SMS created and deleted entirely between observations cannot be recovered.
 
-Sidebar memory scales with conversation count, and initial summary generation issues count/latest queries per conversation. Migration, mass deletion/provider reset, and transactional cache clearing can still require substantial resources. Individual message/frame size limits are now specified in [protocol limits](PROTOCOL_LIMITS.md). Contact normalization and very large contact responses still need profiling. No numerical memory, latency, or battery targets have been established by builds alone.
+Sidebar memory scales with conversation count; initial summary generation uses grouped queries and latest-row batches. Migration, mass deletion/provider reset, and transactional cache clearing can still require substantial resources. Individual message/frame size limits are now specified in [protocol limits](PROTOCOL_LIMITS.md). Contact normalization and very large contact responses still need profiling. No numerical memory, latency, or battery targets have been established by builds alone.
 
 Before marking item 11 complete:
 
@@ -37,4 +37,4 @@ Before marking item 11 complete:
 - Confirm unchanged polls do not fetch SMS pages or provider counts. Exercise observer changes, server restarts, manual sync, lost notifications, and safety-pass timing.
 - Validate limit hints and ordering on supported physical Android providers, and measure overnight battery/network use.
 
-No tests or runtime benchmarks were added or run for this implementation.
+Database regression tests and copied-database benchmarks are documented in [Mac database performance](MAC_DATABASE_PERFORMANCE.md). The broader Android/provider and interruption checks above remain separate acceptance work.
