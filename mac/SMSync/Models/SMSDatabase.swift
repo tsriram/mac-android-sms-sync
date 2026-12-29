@@ -27,6 +27,14 @@ class SMSDatabase: ObservableObject {
         var errorDescription: String? { message }
     }
 
+    /// The phone no longer lists a large share of saved history. An empty or partial
+    /// provider response looks identical to real deletion, so a person must decide.
+    struct LargeRemoval: Error {
+        let removed: Int
+        let saved: Int
+    }
+    enum RemovalPolicy { case ask, remove, archive }
+
     private let databaseURL: URL?
 
     init(storeURL: URL? = SMSDatabase.storeURL, automaticallyOpen: Bool = true) {
@@ -74,6 +82,58 @@ class SMSDatabase: ObservableObject {
             isReady = true
         } catch {
             reportFailure(error, operation: "open")
+        }
+    }
+
+    /// Set an unreadable store aside, then open an empty one. Nothing is deleted: the old
+    /// files move together to a backup folder, or stay in place if any move fails.
+    func backUpAndStartFresh() async {
+        guard !isOpening, let url = databaseURL else { return }
+        readGeneration = UUID()
+        refreshTask?.cancel(); refreshTask = nil
+        pendingThreads.removeAll()
+        isOpening = true
+        isReady = false
+        let old = container
+        container = nil
+        syncContext = nil; readContext = nil; threadContext = nil; searchContext = nil
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                if let old { try Self.detach(old) }
+                try Self.moveStoreToBackup(at: url)
+            }.value
+        } catch {
+            isOpening = false
+            storageError = "Could not back up the existing history, so nothing was changed. Check disk space and access to the data folder, then try again."
+            return
+        }
+        isOpening = false
+        await retryOpen()
+    }
+
+    private nonisolated static func moveStoreToBackup(at url: URL) throws {
+        let files = FileManager.default
+        let present = ["", "-wal", "-shm"].map { URL(fileURLWithPath: url.path + $0) }
+            .filter { files.fileExists(atPath: $0.path) }
+        guard !present.isEmpty else { return }
+        let backup = url.deletingLastPathComponent()
+            .appendingPathComponent("backup-" + UUID().uuidString, isDirectory: true)
+        try files.createDirectory(at: backup, withIntermediateDirectories: false)
+        var moved: [URL] = []
+        do {
+            for file in present {
+                try files.moveItem(at: file, to: backup.appendingPathComponent(file.lastPathComponent))
+                moved.append(file)
+            }
+        } catch {
+            for file in moved {
+                try? files.moveItem(at: backup.appendingPathComponent(file.lastPathComponent), to: file)
+            }
+            // Remove only an empty folder. If a file could not be restored, keep its copy.
+            if (try? files.contentsOfDirectory(atPath: backup.path))?.isEmpty == true {
+                try? files.removeItem(at: backup)
+            }
+            throw error
         }
     }
 
@@ -300,6 +360,8 @@ class SMSDatabase: ObservableObject {
     struct Checkpoint: Codable {
         let after: Int64
         let upper: Int64
+        // Removals already saved in this pass, so a loss spread over many pages is noticed.
+        var removed: Int? = nil
     }
 
     private func storageOperation<T>(session: SyncSession, _ operation: () async throws -> T) async throws -> T {
@@ -312,6 +374,7 @@ class SMSDatabase: ObservableObject {
             try session.withActive {}
             if error is CancellationError { throw CancellationError() }
             if let protocolError = error as? SMSSyncClient.SyncError { throw protocolError }
+            if let removal = error as? LargeRemoval { throw removal }
             reportFailure(error, operation: "save or read")
             throw StorageFailure(message: storageError!)
         }
@@ -341,7 +404,7 @@ class SMSDatabase: ObservableObject {
 
     /// The range, upserts, deletions, and cursor are committed together, or all rolled back.
     @discardableResult
-    func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession, previewOnly: Bool = false, notifyAfter: Date? = nil) async throws -> Int {
+    func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession, previewOnly: Bool = false, notifyAfter: Date? = nil, removal: RemovalPolicy = .ask) async throws -> Int {
         guard PairingCode.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
         let context = try writer()
         let result: (affected: Set<String>, newUnread: Int) = try await storageOperation(session: session) {
@@ -371,9 +434,31 @@ class SMSDatabase: ObservableObject {
                         byID[row.id] = row
                     }
                     let incoming = Set(page.messages.map(\.id))
-                    for row in byID.values where !previewOnly && !incoming.contains(row.id) {
-                        affected.insert(row.threadHash ?? "unknown")
-                        context.delete(row)
+                    var missing: [SMSMessageEntity] = []
+                    if !previewOnly {
+                        missing = byID.values.filter { !incoming.contains($0.id) }
+                        if !page.hasMore {
+                            // A reset/emptied provider can have a lower maximum ID than our previous pass.
+                            // Only this writer imports messages; live events never insert beyond the bound.
+                            let tail = SMSMessageEntity.fetchRequest()
+                            tail.predicate = NSPredicate(format: "deviceID == %@ AND id > %lld", deviceID, page.upper)
+                            missing += try context.fetch(tail)
+                        }
+                    }
+                    let removed = (checkpoint?.removed ?? 0) + missing.count
+                    if !missing.isEmpty {
+                        if removal == .ask {
+                            let all = SMSMessageEntity.fetchRequest()
+                            all.predicate = NSPredicate(format: "deviceID == %@", deviceID)
+                            let saved = try context.count(for: all) + (checkpoint?.removed ?? 0)
+                            if Self.isLargeRemoval(removed, of: saved) { throw LargeRemoval(removed: removed, saved: saved) }
+                        }
+                        for row in missing { affected.insert(row.threadHash ?? "unknown") }
+                        if removal == .archive {
+                            affected.formUnion(try Self.archive(missing, deviceID: deviceID, in: context))
+                        } else {
+                            for row in missing { context.delete(row) }
+                        }
                     }
                     for message in page.messages {
                         let row = byID[message.id] ?? SMSMessageEntity(entity: NSEntityDescription.entity(forEntityName: "SMSMessageEntity", in: context)!, insertInto: context)
@@ -399,13 +484,8 @@ class SMSDatabase: ObservableObject {
                     if previewOnly {
                         // Recent messages are immediately readable, but never advance authoritative progress.
                     } else if page.hasMore {
-                        state.checkpoint = try JSONEncoder().encode(Checkpoint(after: page.next, upper: page.upper))
+                        state.checkpoint = try JSONEncoder().encode(Checkpoint(after: page.next, upper: page.upper, removed: removed))
                     } else {
-                        // A reset/emptied provider can have a lower maximum ID than our previous pass.
-                        // Only this writer imports messages; live events never insert beyond the bound.
-                        let tail = SMSMessageEntity.fetchRequest()
-                        tail.predicate = NSPredicate(format: "deviceID == %@ AND id > %lld", deviceID, page.upper)
-                        for row in try context.fetch(tail) { affected.insert(row.threadHash ?? "unknown"); context.delete(row) }
                         state.checkpoint = nil
                         state.lastSyncTimestamp = Date()
                     }
@@ -423,6 +503,32 @@ class SMSDatabase: ObservableObject {
         refreshConversations(threads: result.affected)
         if !isReady { throw StorageFailure(message: storageError ?? "Local history is unavailable.") }
         return result.newUnread
+    }
+
+    /// Everyday clean-up is mirrored silently; losing a fifth of saved history is not.
+    nonisolated static func isLargeRemoval(_ removed: Int, of saved: Int) -> Bool {
+        removed >= 20 && removed * 5 >= saved
+    }
+
+    /// Detach rows from the phone's reconciled history. Archived rows are never deleted by sync.
+    private nonisolated static func archive(_ rows: [SMSMessageEntity], deviceID: String,
+                                            in context: NSManagedObjectContext) throws -> Set<String> {
+        let suffix = "-kept-" + deviceID.prefix(16)
+        let request = NSFetchRequest<NSDictionary>(entityName: "SMSMessageEntity")
+        request.resultType = .dictionaryResultType
+        request.propertiesToFetch = ["threadHash", "id"]
+        request.predicate = NSPredicate(format: "threadHash ENDSWITH %@", suffix)
+        // Message IDs must stay unique within one displayed conversation.
+        var used = Set(try context.fetch(request).map { "\($0["threadHash"] ?? ""):\($0["id"] ?? "")" })
+        var threads = Set<String>()
+        for row in rows {
+            var thread = computeThreadHash(addresses: [row.address ?? ""]) + suffix
+            if !used.insert("\(thread):\(row.id)").inserted { thread += "-copy-" + UUID().uuidString }
+            row.deviceID = "archive:" + UUID().uuidString
+            row.threadHash = thread
+            threads.insert(thread)
+        }
+        return threads
     }
 
     func syncSummary(deviceID: String) throws -> (count: Int, completedAt: Date?) {

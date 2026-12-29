@@ -162,10 +162,6 @@ class SMSSyncClient: ObservableObject {
         return response
     }
 
-    func fetchSMSSince(timestamp: Int64) async throws -> SMSResponse {
-        throw SyncError.incompatibleProtocol
-    }
-
     func fetchContacts() async throws -> ContactsResponse {
         guard let baseURL, let url = URL(string: "\(baseURL)/api/contacts") else {
             throw SyncError.invalidURL
@@ -216,7 +212,14 @@ class SMSSyncClient: ObservableObject {
 
     private nonisolated static func boundedData(for request: URLRequest, session: URLSession, readUnauthorized: Bool = false) async throws -> (Data, URLResponse) {
         let limit = 8 * 1024 * 1024
-        let (bytes, response) = try await session.bytes(for: request)
+        let bytes: URLSession.AsyncBytes, response: URLResponse
+        do { (bytes, response) = try await session.bytes(for: request) }
+        catch {
+            // A deliberate cancellation stays a cancellation, even after an earlier rejection.
+            try Task.checkCancellation()
+            if (session.delegate as? PinnedSessionDelegate)?.identityRejected == true { throw SyncError.identityChanged }
+            throw error
+        }
         defer { bytes.task.cancel() }
         guard let http = response as? HTTPURLResponse else { throw SyncError.invalidResponse }
         // Status errors do not need their response body; retain the code for route-specific handling.
@@ -234,6 +237,7 @@ class SMSSyncClient: ObservableObject {
 
     enum SyncError: LocalizedError {
         case incompatibleProtocol
+        case identityChanged
         case invalidURL
         case invalidResponse
         case unauthorized
@@ -244,6 +248,7 @@ class SMSSyncClient: ObservableObject {
         var errorDescription: String? {
             switch self {
             case .incompatibleProtocol: return "Update the Android app to use resumable sync, then reconnect."
+            case .identityChanged: return "The device at this address is not the phone you paired. If you reset the phone or reinstalled SMSync, pair again."
             case .invalidURL: return "The phone address or pairing PIN is invalid."
             case .invalidResponse: return "The phone returned an invalid response."
             case .permissionDenied: return "Allow the required access in SMSync on your phone, start sync, and retry. Your pairing has been kept."

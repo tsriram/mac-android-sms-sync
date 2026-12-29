@@ -95,5 +95,86 @@ import SQLite3
             require(reloaded.conversations.first { $0.id == sender.id }?.unreadCount == 0, "Local read status persists across reopen")
             print("PASS database v\(version): migration, summaries, pagination, search target, cancellation, read persistence")
         }
+        try await removalTests(in: folder)
+        try await freshStartTests(in: folder)
+    }
+
+    typealias Page = SMSSyncClient.SyncPage
+    static func rows(_ ids: [Int]) -> [SMSSyncClient.SMSMessageJSON] {
+        ids.map { .init(id: Int64($0), address: "555", body: "m\($0)", date: Int64($0) * 1000, type: 1, read: true) }
+    }
+
+    @MainActor static func removalTests(in folder: URL) async throws {
+        let device = String(repeating: "b", count: 64), session = SMSDatabase.SyncSession()
+        let database = SMSDatabase(storeURL: folder.appendingPathComponent("removal.sqlite"), automaticallyOpen: false)
+        await database.retryOpen()
+        let full = Page(protocol: 2, after: 0, upper: 200, next: 200, hasMore: false, messages: rows(Array(1...200)))
+        let empty = Page(protocol: 2, after: 0, upper: 0, next: 0, hasMore: false, messages: [])
+        func apply(_ page: Page, _ policy: SMSDatabase.RemovalPolicy = .ask) async throws {
+            _ = try await database.applySyncPage(page, deviceID: device, session: session, removal: policy)
+        }
+        func count() throws -> Int { try database.latestMessageCount(deviceID: device) }
+        try await apply(full)
+        // Ordinary clean-up mirrors without a question.
+        try await apply(Page(protocol: 2, after: 0, upper: 200, next: 200, hasMore: false, messages: rows(Array(11...200))))
+        require(try! count() == 190, "Small deletions mirror")
+        do { try await apply(empty); fatalError("Empty provider wiped history") }
+        catch let error as SMSDatabase.LargeRemoval { require(error.removed == 190 && error.saved == 190, "Removal counts") }
+        require(try! count() == 190 && database.isReady && database.storageError == nil, "Refusal keeps history and storage healthy")
+
+        // Losses spread over pages accumulate: 15 per page is small, the third is not.
+        var asked = false
+        for page in 0..<4 {
+            let after = page * 50
+            let kept = rows(Array((after + 1)...(after + 50)).filter { $0 > 10 && ($0 - after > 15 || page == 0) })
+            do {
+                try await apply(Page(protocol: 2, after: Int64(after), upper: 200, next: Int64(after + 50), hasMore: page < 3, messages: kept))
+            } catch is SMSDatabase.LargeRemoval { asked = true; break }
+        }
+        require(asked, "Losses across pages accumulate")
+        let progress = try await database.checkpoint(for: device, session: session)
+        require(progress?.removed ?? 0 >= 15, "Removal total survives in the checkpoint")
+
+        let last = Page(protocol: 2, after: progress!.after, upper: 200, next: 200, hasMore: false, messages: [])
+        let before = try database.latestMessageCount()
+        try await apply(last, .archive)
+        require(try! database.latestMessageCount() == before, "Archiving preserves every row")
+        try await apply(empty, .archive)
+        require(try! count() == 0 && database.latestMessageCount() == before, "Archived rows leave the phone's history")
+        try await Task.sleep(nanoseconds: 600_000_000)
+        require(database.conversations.count == 1 && database.conversations[0].isLegacyArchive, "Archived rows form one archived conversation")
+        try await apply(full)
+        try await apply(empty, .archive) // Same message IDs archived twice.
+        try await Task.sleep(nanoseconds: 600_000_000)
+        for conversation in database.conversations {
+            let ids = try await database.messagePage(thread: conversation.id, before: nil).messages.map(\.id)
+            require(Set(ids).count == ids.count, "Archived conversations never repeat an ID")
+        }
+        try await apply(full)
+        try await apply(empty, .remove)
+        require(try! count() == 0, "Approved removal is applied")
+        print("PASS large removals: ask, accumulate across pages, archive, approve")
+    }
+
+    @MainActor static func freshStartTests(in folder: URL) async throws {
+        let home = folder.appendingPathComponent("fresh")
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        let url = home.appendingPathComponent("SMSync.sqlite"), damaged = Data("not a database".utf8)
+        try damaged.write(to: url)
+        let database = SMSDatabase(storeURL: url, automaticallyOpen: false)
+        await database.retryOpen()
+        require(!database.isReady && database.storageError != nil, "Damaged history is reported")
+        await database.backUpAndStartFresh()
+        require(database.isReady && database.storageError == nil, "Fresh history opens")
+        func backups() throws -> [URL] {
+            try FileManager.default.contentsOfDirectory(at: home, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("backup-") }
+        }
+        require(try! Data(contentsOf: backups()[0].appendingPathComponent("SMSync.sqlite")) == damaged, "Original bytes are backed up")
+        let device = String(repeating: "c", count: 64)
+        _ = try await database.applySyncPage(Page(protocol: 2, after: 0, upper: 3, next: 3, hasMore: false, messages: rows([1, 2, 3])),
+                                             deviceID: device, session: SMSDatabase.SyncSession())
+        await database.backUpAndStartFresh() // Also works for a store that is currently open.
+        require(try! database.isReady && database.latestMessageCount() == 0 && backups().count == 2, "Open store is backed up too")
+        print("PASS fresh start: damaged and open stores are backed up, never deleted")
     }
 }

@@ -80,10 +80,17 @@ private struct SecurityTests {
         let beforeMismatch = try String(contentsOf: eventsURL, encoding: .utf8)
         client.configureSecurity(fingerprint: String(repeating: "0", count: 64), deviceToken: token)
         do { _ = try await client.fetchDeviceInfo(); throw Failure(description: "Accepted wrong certificate") }
-        catch is URLError {}
+        catch SMSSyncClient.SyncError.identityChanged {}
         try check(try String(contentsOf: eventsURL, encoding: .utf8) == beforeMismatch, "Credentials sent before certificate verification")
         print("PASS: wrong certificate rejected before HTTP credential delivery")
 
+        client.configure(host: "127.0.0.1", port: 1)
+        client.configureSecurity(fingerprint: fingerprint, deviceToken: token)
+        do { _ = try await client.fetchDeviceInfo(); throw Failure(description: "Closed port answered") }
+        catch is URLError {}
+        print("PASS: an unreachable phone is not reported as a changed identity")
+
+        client.configure(host: "127.0.0.1", port: port)
         client.configureSecurity(fingerprint: fingerprint, deviceToken: token)
         do { _ = try await client.fetchAllSMS(); throw Failure(description: "Followed redirect") }
         catch SMSSyncClient.SyncError.httpStatus(let status) { try check(status == 302, "Unexpected redirect result") }

@@ -43,3 +43,7 @@ follow existing phone-scoped and all-history deletion. Sync never overwrites the
 The explicit Mark Read on Mac action uses one batch update on the serial writer;
 summary readers reset before recounting incoming unread messages. Migration and
 concurrent-operation acceptance remains pending.
+
+## Starting fresh
+
+If the store cannot be opened, Start Fresh detaches it and moves its files to a `backup-UUID` folder beside the store, then opens an empty one. A failed move is rolled back and reported. Clear All Local Data removes these backups; deleting one phone's data does not.

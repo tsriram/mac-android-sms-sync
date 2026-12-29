@@ -12,7 +12,8 @@ struct LocalDataRequest: Codable {
     var isValid: Bool {
         if let deviceID, deviceID.count != 64 || !deviceID.allSatisfy({ $0.isHexDigit }) { return false }
         if unpair {
-            return deviceID != nil && host?.isEmpty == false && (1...65535).contains(port ?? 0)
+            // The address may be unknown; the user can enter one or forget the phone locally.
+            return deviceID != nil && host?.isEmpty != true && (1...65535).contains(port ?? 8484)
                 && (deleteLocal || phase != .clear)
         }
         return deleteLocal && phase == .clear
@@ -54,8 +55,10 @@ actor LocalDataMaintenance {
     /// Per-phone deletion retains mixed-phone recovery copies; all-data deletion removes them.
     func clearMigrationCopies() throws {
         let files = try FileManager.default.contentsOfDirectory(at: directory(), includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey])
-        for file in files where file.lastPathComponent.hasPrefix("migration-") {
-            guard UUID(uuidString: String(file.lastPathComponent.dropFirst("migration-".count))) != nil else { continue }
+        for file in files {
+            let name = file.lastPathComponent
+            guard let prefix = ["migration-", "backup-"].first(where: name.hasPrefix),
+                  UUID(uuidString: String(name.dropFirst(prefix.count))) != nil else { continue }
             let values = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
             guard values.isSymbolicLink != true, values.isDirectory == true else { continue }
             try FileManager.default.removeItem(at: file)

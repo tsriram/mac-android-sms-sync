@@ -50,7 +50,6 @@ private struct AuthTests {
         }
         _ = try await client.fetchDeviceInfo()
         _ = try await client.fetchAllSMS()
-        _ = try await client.fetchSMSSince(timestamp: 123)
         _ = try await client.fetchContacts()
     }
 

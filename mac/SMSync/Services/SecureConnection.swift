@@ -42,6 +42,12 @@ final class PinnedSessionDelegate: NSObject, URLSessionTaskDelegate {
     let fingerprint: String
     init(fingerprint: String) { self.fingerprint = fingerprint.lowercased() }
 
+    private let lock = NSLock()
+    private var rejected = false
+    /// A device answered with a different certificate, as opposed to not answering at all.
+    var identityRejected: Bool { lock.lock(); defer { lock.unlock() }; return rejected }
+    private func record(rejected value: Bool) { lock.lock(); rejected = value; lock.unlock() }
+
     static func matches(_ certificateData: Data, fingerprint: String) -> Bool {
         guard PairingCode.validFingerprint(fingerprint) else { return false }
         let actual = SHA256.hash(data: certificateData).map { String(format: "%02x", $0) }.joined()
@@ -53,8 +59,13 @@ final class PinnedSessionDelegate: NSObject, URLSessionTaskDelegate {
         guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               let trust = challenge.protectionSpace.serverTrust,
               let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
-              let certificate = chain.first,
-              Self.matches(SecCertificateCopyData(certificate) as Data, fingerprint: fingerprint) else {
+              let certificate = chain.first else {
+            completion(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        let matches = Self.matches(SecCertificateCopyData(certificate) as Data, fingerprint: fingerprint)
+        record(rejected: !matches)
+        guard matches else {
             completion(.cancelAuthenticationChallenge, nil)
             return
         }
