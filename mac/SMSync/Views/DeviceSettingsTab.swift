@@ -10,6 +10,9 @@ struct DeviceSettingsTab: View {
             Section("Connection") {
                 PhoneConnectionView(viewModel: viewModel)
             }
+            if viewModel.codesDelayed {
+                Section("Verification Codes") { CodeAccessView(viewModel: viewModel) }
+            }
             Section("Sync History") {
                 LabeledContent("Last completed sync", value: viewModel.lastSyncDate?.formatted() ?? "Never")
                 LabeledContent("Saved SMS for this phone", value: viewModel.messagesSynced.formatted())

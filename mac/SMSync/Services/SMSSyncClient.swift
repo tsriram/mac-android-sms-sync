@@ -86,6 +86,8 @@ class SMSSyncClient: ObservableObject {
         let syncProtocol: Int?
         let historyRevision: String?
         let recentPreview: Bool?
+        /// Android is hiding recent texts with codes from the phone app. Absent on older versions.
+        let codesDelayed: Bool?
     }
 
     struct PairResponse: Codable {

@@ -153,6 +153,14 @@ import SQLite3
         try await apply(full)
         try await apply(empty, .remove)
         require(try! count() == 0, "Approved removal is applied")
+        // Hidden codes: recent absences are kept while the phone reports a delay, then reconciled.
+        try await apply(Page(protocol: 2, after: 0, upper: 3, next: 3, hasMore: false, messages: rows([1, 2, 3])))
+        let partial = Page(protocol: 2, after: 0, upper: 1, next: 1, hasMore: false, messages: rows([1]))
+        _ = try await database.applySyncPage(partial, deviceID: device, session: session,
+                                             keepMissingAfter: Date(timeIntervalSince1970: 2.5))
+        require(try! count() == 2, "Only the older missing row is removed while codes are hidden")
+        try await apply(partial)
+        require(try! count() == 1, "Kept rows reconcile once codes are visible")
         print("PASS large removals: ask, accumulate across pages, archive, approve")
     }
 

@@ -42,13 +42,14 @@ private struct AuthTests {
             try expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token)", "Missing bearer header")
             try expect(!request.url!.absoluteString.contains(token), "Credential leaked into URL")
             switch request.url!.path {
-            case "/api/info": return (200, #"{"deviceName":"Phone","totalSMS":0,"lastMessageTimestamp":0,"version":"1.0"}"#)
+            case "/api/info": return (200, #"{"deviceName":"Phone","totalSMS":0,"lastMessageTimestamp":0,"version":"1.0","codesDelayed":true}"#)
             case "/api/contacts": return (200, #"{"contacts":[],"total":0}"#)
             case "/api/sms": return (200, #"{"messages":[],"total":0,"hasMore":false}"#)
             default: throw TestFailure(description: "Unexpected request")
             }
         }
-        _ = try await client.fetchDeviceInfo()
+        let info = try await client.fetchDeviceInfo()
+        try expect(info.codesDelayed == true, "Code delay not decoded")
         _ = try await client.fetchAllSMS()
         _ = try await client.fetchContacts()
     }

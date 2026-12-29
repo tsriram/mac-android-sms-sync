@@ -142,6 +142,15 @@ class SyncViewModel: ObservableObject {
         startPairing()
     }
 
+    /// The phone app cannot yet see recent texts with codes. Cleared once the phone allows this Mac.
+    @Published private(set) var codesDelayed = false
+    let companionAdvertiser = CompanionAdvertiser()
+
+    private func updateCodesDelayed(_ delayed: Bool) {
+        if codesDelayed != delayed { codesDelayed = delayed }
+        if !delayed { companionAdvertiser.stop() }
+    }
+
     private var cancellables = Set<AnyCancellable>()
 
     private var currentDevice: BonjourDiscovery.DiscoveredDevice?
@@ -506,6 +515,7 @@ class SyncViewModel: ObservableObject {
                 connectionState = .syncing
                 repairCandidate = nil
                 deviceName = info.deviceName
+                updateCodesDelayed(info.codesDelayed == true)
                 if socketRevision != revision {
                     connectWebSocket(host: device.hostName, port: device.port)
                     socketRevision = revision
@@ -543,7 +553,8 @@ class SyncViewModel: ObservableObject {
                     guard connectionRevision == revision else { return }
                     let eligibility = MessageNotifications.shared.eligibility(since: notificationBaseline)
                     let added = try await database.applySyncPage(page, deviceID: identity, session: writer,
-                        notifyAfter: eligibility?.date, removal: removalPolicy)
+                        notifyAfter: eligibility?.date, removal: removalPolicy,
+                        keepMissingAfter: info.codesDelayed == true ? Date(timeIntervalSinceNow: -4 * 3600) : nil)
                     guard connectionRevision == revision else { return }
                     if let eligibility { MessageNotifications.shared.recordSaved(added, eligibility: eligibility) }
                     syncProgress += page.messages.count
@@ -732,6 +743,7 @@ class SyncViewModel: ObservableObject {
         pairingError = nil
         contactWarning = nil
         repairCandidate = nil
+        updateCodesDelayed(false)
         discovery.stopDiscovery()
         currentDevice = nil
         connectionState = .disconnected

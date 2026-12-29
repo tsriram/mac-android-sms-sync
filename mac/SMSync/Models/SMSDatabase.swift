@@ -404,7 +404,7 @@ class SMSDatabase: ObservableObject {
 
     /// The range, upserts, deletions, and cursor are committed together, or all rolled back.
     @discardableResult
-    func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession, previewOnly: Bool = false, notifyAfter: Date? = nil, removal: RemovalPolicy = .ask) async throws -> Int {
+    func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession, previewOnly: Bool = false, notifyAfter: Date? = nil, removal: RemovalPolicy = .ask, keepMissingAfter: Date? = nil) async throws -> Int {
         guard PairingCode.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
         let context = try writer()
         let result: (affected: Set<String>, newUnread: Int) = try await storageOperation(session: session) {
@@ -444,6 +444,11 @@ class SMSDatabase: ObservableObject {
                             tail.predicate = NSPredicate(format: "deviceID == %@ AND id > %lld", deviceID, page.upper)
                             missing += try context.fetch(tail)
                         }
+                    }
+                    if let keepMissingAfter {
+                        // The phone is hiding recent texts with codes, so absence proves nothing yet.
+                        // A later pass removes any that really were deleted.
+                        missing.removeAll { ($0.date ?? .distantPast) > keepMissingAfter }
                     }
                     let removed = (checkpoint?.removed ?? 0) + missing.count
                     if !missing.isEmpty {

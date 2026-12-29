@@ -5,6 +5,7 @@ struct ConnectionAttentionView: View {
     @ObservedObject var viewModel: SyncViewModel
     @ObservedObject private var contacts = ContactResolver.shared
     @State private var confirmRemove = false
+    @AppStorage("codes.dismissedDevice") private var codesDismissedFor = ""
 
     private var connectionProblem: String? {
         switch viewModel.connectionState {
@@ -41,6 +42,11 @@ struct ConnectionAttentionView: View {
             }
             .padding(12)
             .background(.bar)
+        }
+        if viewModel.codesDelayed, let phone = viewModel.pairedDeviceID, codesDismissedFor != phone {
+            CodeAccessView(viewModel: viewModel) { codesDismissedFor = phone }
+                .padding(12)
+                .background(.bar)
         }
     }
 
