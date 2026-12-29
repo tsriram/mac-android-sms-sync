@@ -111,8 +111,9 @@ class SMSSyncClient: ObservableObject {
         baseURL = (1...65535).contains(port) ? PhoneEndpoint.url(scheme: "https", host: host, port: port)?.absoluteString : nil
     }
 
-    func fetchDeviceInfo() async throws -> DeviceInfo {
-        guard let baseURL, let url = URL(string: "\(baseURL)/api/info?light=1") else {
+    /// Totals make the phone count every message, so ask for them only when they will be used.
+    func fetchDeviceInfo(totals: Bool = false) async throws -> DeviceInfo {
+        guard let baseURL, let url = URL(string: "\(baseURL)/api/info\(totals ? "" : "?light=1")") else {
             throw SyncError.invalidURL
         }
         let (data, _) = try await authenticatedData(from: url)

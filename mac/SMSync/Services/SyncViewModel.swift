@@ -94,6 +94,14 @@ class SyncViewModel: ObservableObject {
         case connected
         case syncing
         case error(String)
+
+        /// Settled states: nothing is wrong and nothing needs showing while a routine check runs.
+        var isLive: Bool {
+            switch self {
+            case .connected, .polling: return true
+            default: return false
+            }
+        }
     }
 
     private let discovery = BonjourDiscovery()
@@ -211,6 +219,9 @@ class SyncViewModel: ObservableObject {
         retryWorkItem?.cancel(); retryWorkItem = nil
         if currentDevice != nil {
             wantsConnection = true
+            // A requested sync shows progress and rereads everything, even if a routine check is running.
+            syncRequested = true
+            repeatSync = syncTask != nil
             if pairingManager.isPaired { connectAndSync() } else { startPairing() }
         } else { startDiscovery() }
     }
@@ -266,15 +277,7 @@ class SyncViewModel: ObservableObject {
 
         loadMaintenanceIntent()
 
-        discovery.$devices.sink { [weak self] devices in
-            guard let self else { return }
-            self.discoveredPhones = devices
-            // TXT identity is only a routing hint. TLS still checks the saved certificate.
-            guard self.wantsConnection, self.currentDevice == nil,
-                  let identity = self.pairingManager.fingerprint,
-                  let device = devices.first(where: { $0.fingerprint == identity }) else { return }
-            self.connectToDevice(device)
-        }.store(in: &cancellables)
+        discovery.$devices.sink { [weak self] in self?.phonesDiscovered($0) }.store(in: &cancellables)
         discovery.$notice.sink { [weak self] notice in
             self?.networkNotice = notice
         }.store(in: &cancellables)
@@ -301,6 +304,23 @@ class SyncViewModel: ObservableObject {
             }
         }
         pathMonitor.start(queue: DispatchQueue(label: "smsync-network-path"))
+    }
+
+    /// TXT identity only routes the connection; TLS decides whether this is the paired phone.
+    func phonesDiscovered(_ devices: [BonjourDiscovery.DiscoveredDevice]) {
+        let known = Set(discoveredPhones.map(\.id))
+        discoveredPhones = devices
+        // TXT identity is only a routing hint. TLS still checks the saved certificate.
+        guard wantsConnection, let identity = pairingManager.fingerprint else { return }
+        let matches = devices.filter { $0.fingerprint == identity }
+        let device: BonjourDiscovery.DiscoveredDevice
+        if currentDevice == nil, let match = matches.first { device = match }
+        else if retryWorkItem != nil, let match = matches.first(where: { !known.contains($0.id) }) {
+            // The phone just came back, so do not wait out the retry delay.
+            reconnectAttempt = 0
+            device = match
+        } else { return }
+        connectToDevice(device)
     }
 
     private func suspendForSleep() {
@@ -493,55 +513,110 @@ class SyncViewModel: ObservableObject {
         var errorDescription: String? { message }
     }
 
+    /// The phone changed. A pass already running picks this up before its next page.
+    private func phoneChanged() {
+        if syncTask != nil { recentHint = true; repeatSync = true }
+        else { connectAndSync() }
+    }
+
+    private var recentHint = false
+    private var repeatSync = false
+    private var syncRequested = false
+    private var lastCheck: TimeInterval = 0
+    private static let fullPassInterval: TimeInterval = 3600
+    private static let liveCheckInterval: TimeInterval = 300
+
+    /// Save the newest messages now. Never deletes or moves a checkpoint, so it is safe mid-pass.
+    private func saveRecent(identity: String, writer: SMSDatabase.SyncSession, revision: UUID) async throws -> Bool {
+        do {
+            let preview = try await syncClient.fetchRecentPreview()
+            try Task.checkCancellation()
+            guard connectionRevision == revision else { throw CancellationError() }
+            let eligibility = MessageNotifications.shared.eligibility(since: notificationBaseline)
+            let added = try await database.applySyncPage(preview, deviceID: identity, session: writer,
+                previewOnly: true, notifyAfter: eligibility?.date)
+            guard connectionRevision == revision else { throw CancellationError() }
+            if let eligibility { MessageNotifications.shared.recordSaved(added, eligibility: eligibility) }
+            return true
+        } catch is CancellationError { throw CancellationError() }
+        catch let error as SMSDatabase.StorageFailure { throw error }
+        catch SMSSyncClient.SyncError.unauthorized { throw SMSSyncClient.SyncError.unauthorized }
+        catch { return false /* Optional; authoritative pages still reconcile history. */ }
+    }
+
+    private func showLiveState() {
+        switch (connectionState, webSocketManager.isConnected) {
+        case (.connected, true), (.polling, false): break
+        case (_, let live): connectionState = live ? .connected : .polling
+        }
+    }
+
     func connectAndSync() {
         guard !maintenanceBlocked else { return }
         guard wantsConnection, !sleeping, networkAvailable, retryWorkItem == nil, !isRevokingAccess, !isClearingHistory, database.isReady, pairingManager.isPaired, syncTask == nil,
               let device = currentDevice, let identity = pairingManager.fingerprint else { return }
         let revision = connectionRevision
         retryWorkItem?.cancel(); retryWorkItem = nil
-        connectionState = .connecting
-        pendingRemoval = nil
-        syncProgress = 0
-        isSyncInProgress = true
+        // Routine checks keep the settled status on screen; only a first or requested sync shows progress.
+        let quiet = connectionState.isLive && !syncRequested
+        syncRequested = false
+        if !quiet { connectionState = .connecting; isSyncInProgress = true }
+        if pendingRemoval != nil { pendingRemoval = nil }
+        if syncProgress != 0 { syncProgress = 0 }
+        lastCheck = ProcessInfo.processInfo.systemUptime
+        recentHint = false
+        repeatSync = false
         if pollTimer == nil { startReconnectPoll() }
         let writer = writeSession
         syncTask = Task {
-            defer { if connectionRevision == revision { syncTask = nil; isSyncInProgress = false } }
+            defer {
+                if connectionRevision == revision {
+                    syncTask = nil
+                    if isSyncInProgress { isSyncInProgress = false }
+                    if repeatSync { connectAndSync() }
+                }
+            }
             do {
                 let info = try await syncClient.fetchDeviceInfo()
                 try Task.checkCancellation()
                 guard connectionRevision == revision else { return }
                 guard info.syncProtocol == 2 else { throw SMSSyncClient.SyncError.incompatibleProtocol }
-                connectionState = .syncing
-                repairCandidate = nil
-                deviceName = info.deviceName
+                if !quiet { connectionState = .syncing }
+                if repairCandidate != nil { repairCandidate = nil }
+                if deviceName != info.deviceName { deviceName = info.deviceName }
                 updateCodesDelayed(info.codesDelayed == true)
                 if socketRevision != revision {
                     connectWebSocket(host: device.hostName, port: device.port)
                     socketRevision = revision
                 }
                 let checkpoint = try await database.checkpoint(for: identity, session: writer)
-                if checkpoint == nil, let remoteRevision = info.historyRevision,
-                   remoteRevision == verifiedHistoryRevision,
-                   let lastFullPass, (0..<900).contains(ProcessInfo.processInfo.systemUptime - lastFullPass) {
-                    connectionState = webSocketManager.isConnected ? .connected : .polling
+                // A verified copy only needs its changes until the next scheduled full pass.
+                let verified = checkpoint == nil && info.historyRevision != nil && verifiedHistoryRevision != nil
+                    && lastFullPass.map { (0..<Self.fullPassInterval).contains(ProcessInfo.processInfo.systemUptime - $0) } == true
+                if verified, info.historyRevision == verifiedHistoryRevision {
+                    showLiveState()
                     await fetchContactsIfNeeded(revision: revision)
                     return
                 }
+                var savedRecent = false
                 if info.recentPreview == true {
-                    do {
-                        let preview = try await syncClient.fetchRecentPreview()
-                        try Task.checkCancellation()
-                        guard connectionRevision == revision else { return }
-                        let eligibility = MessageNotifications.shared.eligibility(since: notificationBaseline)
-                        let added = try await database.applySyncPage(preview, deviceID: identity, session: writer,
-                            previewOnly: true, notifyAfter: eligibility?.date)
-                        guard connectionRevision == revision else { throw CancellationError() }
-                        if let eligibility { MessageNotifications.shared.recordSaved(added, eligibility: eligibility) }
-                    } catch is CancellationError { throw CancellationError() }
-                    catch let error as SMSDatabase.StorageFailure { throw error }
-                    catch SMSSyncClient.SyncError.unauthorized { throw SMSSyncClient.SyncError.unauthorized }
-                    catch { /* Preview is optional; authoritative pages still reconcile history. */ }
+                    savedRecent = try await saveRecent(identity: identity, writer: writer, revision: revision)
+                }
+                // Equal counts mean the newest messages were the whole difference. Deletions, or more
+                // new messages than the preview holds, leave the counts unequal and need a full pass.
+                if verified, savedRecent,
+                   let total = try await syncClient.fetchDeviceInfo(totals: true).totalSMS {
+                    try Task.checkCancellation()
+                    guard connectionRevision == revision else { return }
+                    if total == (try database.latestMessageCount(deviceID: identity)) {
+                        if verifiedHistoryRevision != nil { verifiedHistoryRevision = info.historyRevision }
+                        restoreSyncSummary()
+                        lastSyncDate = Date()
+                        reconnectAttempt = 0
+                        showLiveState()
+                        await fetchContactsIfNeeded(revision: revision)
+                        return
+                    }
                 }
                 var after = checkpoint?.after ?? 0
                 var upper = checkpoint?.upper
@@ -559,6 +634,11 @@ class SyncViewModel: ObservableObject {
                     if let eligibility { MessageNotifications.shared.recordSaved(added, eligibility: eligibility) }
                     syncProgress += page.messages.count
                     if !page.hasMore { break }
+                    if recentHint, info.recentPreview == true {
+                        // A long import must not hold back a text that just arrived.
+                        recentHint = false
+                        _ = try await saveRecent(identity: identity, writer: writer, revision: revision)
+                    }
                     after = page.next
                     upper = page.upper
                 }
@@ -569,7 +649,7 @@ class SyncViewModel: ObservableObject {
                 removalPolicy = .ask
                 restoreSyncSummary()
                 guard connectionRevision == revision else { return }
-                connectionState = webSocketManager.isConnected ? .connected : .polling
+                showLiveState()
                 verifiedHistoryRevision = checkpoint == nil ? info.historyRevision : nil
                 lastFullPass = ProcessInfo.processInfo.systemUptime
                 if notificationBaseline == nil { notificationBaseline = Date() }
@@ -676,13 +756,13 @@ class SyncViewModel: ObservableObject {
             onMessage: { [weak self] _ in
                 guard let self, self.connectionRevision == revision else { return }
                 // Legacy events are hints too. Only reconciled pages write history.
-                self.connectAndSync()
+                self.phoneChanged()
             }, onReconnected: { [weak self] in
                 guard let self, self.connectionRevision == revision else { return }
-                self.connectAndSync()
+                self.phoneChanged()
             }, onSyncRequired: { [weak self] in
                 guard let self, self.connectionRevision == revision else { return }
-                self.connectAndSync()
+                self.phoneChanged()
             })
     }
 
@@ -693,6 +773,9 @@ class SyncViewModel: ObservableObject {
             guard let self else { return }
             Task { @MainActor in
                 guard self.connectionRevision == revision, self.wantsConnection else { return }
+                // Live updates announce changes; polling is the fallback, plus a rare safety check.
+                if self.webSocketManager.isConnected,
+                   ProcessInfo.processInfo.systemUptime - self.lastCheck < Self.liveCheckInterval { return }
                 self.connectAndSync()
             }
         }
