@@ -18,7 +18,9 @@ class LocalServer(
     hostname: String? = null,
     private val isAvailable: () -> Boolean = { true },
     private val hasContactsAccess: () -> Boolean = { true },
-    private val onSmsAccessLost: () -> Unit = {}
+    private val onSmsAccessLost: () -> Unit = {},
+    private val codesDelayed: () -> Boolean = { false },
+    private val onLastMacUnpaired: () -> Unit = {}
 ) : NanoWSD(hostname, 8484) {
 
     private val historyEpoch = java.util.UUID.randomUUID().toString()
@@ -131,6 +133,7 @@ class LocalServer(
             return try {
                 authManager.revoke(session.headers["authorization"])
                 closeRevokedClients()
+                if (!authManager.hasPairedMacs()) onLastMacUnpaired()
                 jsonResponse(JSONObject().put("revoked", true))
             } catch (e: IOException) {
                 jsonResponse(JSONObject().put("error", "Could not revoke access"), Response.Status.INTERNAL_ERROR)
@@ -158,13 +161,16 @@ class LocalServer(
     }
 
     private fun handleInfo(light: Boolean): NanoHTTPD.Response {
+        val delayed = codesDelayed()
         val json = JSONObject().apply {
             put("deviceName", android.os.Build.MODEL)
             if (!light) {
                 put("totalSMS", smsReader.getTotalCount())
                 put("lastMessageTimestamp", smsReader.getLatestTimestamp())
             }
-            put("historyRevision", "$historyEpoch:${historyGeneration.get()}")
+            put("historyRevision", "$historyEpoch:${historyGeneration.get()}:${if (delayed) 1 else 0}")
+            // Visibility changes without a provider change, so it is part of the revision above.
+            put("codesDelayed", delayed)
             put("recentPreview", true)
             put("version", "2.0")
             put("syncProtocol", 2)

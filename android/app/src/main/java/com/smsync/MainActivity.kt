@@ -46,6 +46,9 @@ class MainActivity : AppCompatActivity() {
     private var pairingInProgress = false
     private var optionalExpanded = false
     private var permissionRequestCode = 0
+    private var codeRequestPending = false
+    private val codeAccessDialog = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()) { finishCodeRequest() }
     private val uiHandler = Handler(Looper.getMainLooper())
 
     private val statusReceiver = object : BroadcastReceiver() {
@@ -85,7 +88,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        for (id in listOf(R.id.tv_setup_step, R.id.pairing_heading, R.id.stats_heading, R.id.tv_connection_state)) {
+        for (id in listOf(R.id.tv_setup_step, R.id.pairing_heading, R.id.stats_heading, R.id.codes_heading, R.id.tv_connection_state)) {
             androidx.core.view.ViewCompat.setAccessibilityHeading(findViewById(id), true)
         }
         for (id in listOf(R.id.tv_sms_count_group, R.id.tv_contact_count_group, R.id.tv_last_sync_group)) {
@@ -141,6 +144,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        findViewById<Button>(R.id.btn_allow_codes).setOnClickListener { requestCodeAccess() }
         findViewById<Button>(R.id.btn_revoke_devices).setOnClickListener {
             androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle(R.string.revoke_macs_title)
@@ -155,6 +159,7 @@ class MainActivity : AppCompatActivity() {
         work.counts.observe(this) { counts ->
             tvSmsCount.text = counts.sms?.let { formatCount(it) } ?: getString(R.string.count_unknown)
             tvContactCount.text = counts.contacts?.let { formatCount(it) } ?: getString(R.string.count_unknown)
+            renderCodeAccess(counts.codesDelayed)
         }
         work.security.observe(this) { state ->
             revoking = state.revoking
@@ -421,6 +426,38 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    private fun renderCodeAccess(delayed: Boolean) {
+        findViewById<android.view.View>(R.id.card_codes).visibility =
+            if (delayed) android.view.View.VISIBLE else android.view.View.GONE
+        val available = CompanionAccess.canRequest(this)
+        findViewById<TextView>(R.id.tv_codes_help).setText(if (available) R.string.codes_help else R.string.codes_unavailable)
+        findViewById<Button>(R.id.btn_allow_codes).apply {
+            visibility = if (available) android.view.View.VISIBLE else android.view.View.GONE
+            isEnabled = !codeRequestPending
+        }
+    }
+
+    private fun requestCodeAccess() {
+        if (codeRequestPending || Build.VERSION.SDK_INT < 37 || !CompanionAccess.canRequest(this)) return
+        codeRequestPending = true
+        findViewById<Button>(R.id.btn_allow_codes).isEnabled = false
+        CompanionAccess.request(this, onDialog = { sender ->
+            if (isDestroyed) return@request
+            try { codeAccessDialog.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build()) }
+            catch (_: RuntimeException) { finishCodeRequest() }
+        }, onDone = { allowed ->
+            if (isDestroyed) return@request
+            finishCodeRequest()
+            Toast.makeText(this, if (allowed) R.string.codes_allowed else R.string.codes_not_allowed, Toast.LENGTH_LONG).show()
+        })
+    }
+
+    private fun finishCodeRequest() {
+        codeRequestPending = false
+        findViewById<Button>(R.id.btn_allow_codes).isEnabled = true
+        refreshCounts()
     }
 
     private fun showPairingPin() {

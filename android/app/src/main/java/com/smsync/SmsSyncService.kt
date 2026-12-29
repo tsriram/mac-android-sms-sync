@@ -185,7 +185,9 @@ class SmsSyncService : Service() {
                     PermissionChecker.PERMISSION_GRANTED },
                 onSmsAccessLost = { main.post {
                     if (isCurrent(ticket)) finish("SMS access was removed. Allow access to resume.")
-                } })
+                } },
+                codesDelayed = { CompanionAccess.canRequest(this) && CompanionAccess.codesDelayed(this) },
+                onLastMacUnpaired = { CompanionAccess.forget(this) })
             val resources = Session(server)
             session = resources // Capture partial initialization for rollback.
             if (!isCurrent(ticket)) { closeSession(); return }

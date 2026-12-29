@@ -16,7 +16,7 @@ import java.util.concurrent.Executors
 
 /** Retained across rotation. Workers capture application data, never an Activity or its views. */
 class ActivityWorkModel(application: Application) : AndroidViewModel(application) {
-    data class Counts(val sms: Int?, val contacts: Int?)
+    data class Counts(val sms: Int?, val contacts: Int?, val codesDelayed: Boolean = false)
     data class SecurityState(val busy: Boolean = false, val revoking: Boolean = false,
         val qr: android.graphics.Bitmap? = null, val code: String? = null, @param:androidx.annotation.StringRes val message: Int? = null,
         val expiresAtMillis: Long? = null, val expiresAtNanos: Long? = null, @param:androidx.annotation.StringRes val codeNotice: Int? = null) {
@@ -51,7 +51,9 @@ class ActivityWorkModel(application: Application) : AndroidViewModel(application
             val result = Counts(countRows(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms._ID),
                 Manifest.permission.READ_SMS, cancellation),
                 countRows(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    arrayOf(ContactsContract.CommonDataKinds.Phone._ID), Manifest.permission.READ_CONTACTS, cancellation))
+                    arrayOf(ContactsContract.CommonDataKinds.Phone._ID), Manifest.permission.READ_CONTACTS, cancellation),
+                codesDelayed = CompanionAccess.codesDelayed(app) &&
+                    AuthManager(app.getSharedPreferences("smsync_prefs", 0)).hasPairedMacs())
             main.post {
                 countBusy = false
                 if (signal === cancellation) signal = null
@@ -147,7 +149,10 @@ class ActivityWorkModel(application: Application) : AndroidViewModel(application
         pairingRevision++
         securityValues.value = SecurityState(busy = true, revoking = true)
         securityWorker.execute {
-            val result = runCatching { AuthManager(app.getSharedPreferences("smsync_prefs", 0)).revokeAll() }
+            val result = runCatching {
+                AuthManager(app.getSharedPreferences("smsync_prefs", 0)).revokeAll()
+                CompanionAccess.forget(app)
+            }
             main.post {
                 if (!cleared) securityValues.value = SecurityState(message = if (result.isSuccess)
                     R.string.revoke_macs_success

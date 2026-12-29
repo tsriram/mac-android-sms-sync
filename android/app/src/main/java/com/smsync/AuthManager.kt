@@ -79,6 +79,10 @@ class AuthManager(private val prefs: SharedPreferences) {
         return@synchronized token
     }
 
+    fun hasPairedMacs(): Boolean = synchronized(lock) {
+        prefs.getStringSet(PREF_TOKEN_HASHES, emptySet())!!.isNotEmpty()
+    }
+
     fun isAuthorized(header: String?): Boolean = synchronized(lock) {
         val parts = header?.split(' ') ?: return@synchronized false
         if (parts.size != 2 || !parts[0].equals("Bearer", ignoreCase = true)) return@synchronized false

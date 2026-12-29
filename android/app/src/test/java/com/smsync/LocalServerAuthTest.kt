@@ -97,6 +97,31 @@ class LocalServerAuthTest {
         assertEquals(200L, recent.getJSONObject(recent.length() - 1).getLong("id"))
     }
 
+    @Test fun codeDelayIsReportedAndChangesTheHistoryRevision() {
+        val token = auth.pair(auth.generatePin())!!
+        var delayed = true
+        val server = LocalServer(sms, contacts, auth, {}, codesDelayed = { delayed })
+        val before = json(server.serve(request("/api/info", token)))
+        delayed = false
+        val after = json(server.serve(request("/api/info", token)))
+        assertTrue(before.getBoolean("codesDelayed"))
+        assertFalse(after.getBoolean("codesDelayed"))
+        assertNotEquals(before.getString("historyRevision"), after.getString("historyRevision"))
+        assertEquals(after.getString("historyRevision"), json(server.serve(request("/api/info", token))).getString("historyRevision"))
+    }
+
+    @Test fun companionAccessEndsOnlyWithTheLastPairedMac() {
+        val first = auth.pair(auth.generatePin())!!
+        val second = auth.pair(auth.generatePin())!!
+        var ended = 0
+        val server = LocalServer(sms, contacts, auth, {}, onLastMacUnpaired = { ended++ })
+        server.serve(request("/api/unpair", first, NanoHTTPD.Method.POST))
+        assertEquals(0, ended)
+        server.serve(request("/api/unpair", second, NanoHTTPD.Method.POST))
+        assertEquals(1, ended)
+        assertFalse(auth.hasPairedMacs())
+    }
+
     @Test fun authorizedWebSocketReachesUpgrade() {
         val token = auth.pair(auth.generatePin())!!
         val session = request("/ws", token)
