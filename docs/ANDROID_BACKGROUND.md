@@ -6,7 +6,9 @@ The user explicitly taps **Start sync** while the Android app is visible. Androi
 
 The service promotes itself before TLS setup, provider queries, or discovery. Those operations and resource cleanup run on a serial worker shared across service instances. Live-message writes use a separate bounded queue; a stalled connection cannot occupy the lifecycle worker. Overflow disconnects clients so they can reconnect and request history; durable page recovery and reconciliation are described in [sync protocol 2](SYNC_PROTOCOL.md).
 
-Sync does not automatically start from permission approval, activity resume, boot, or process recreation. `START_NOT_STICKY` makes restart deliberate after process death, system Stop, force-stop, or reboot. Opening the app shows a paused state; tap Start sync again. There is no wake alarm, battery-optimization exemption request, or permanent high-performance Wi-Fi lock. Android and device manufacturers can still suspend networking. This behavior must be evaluated on real phones before release. [Foreground startup restrictions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)
+The app remembers that the user turned sync on (`sync_wanted`) until they pause it or remove all paired Macs. While it is set, sync resumes after process death (`START_STICKY`), a reboot, an app update, or when the app is opened. It never starts from permission approval alone. If SMS access is missing or Android refuses the restart, a separate notification says so. Force stop still requires opening the app.
+
+Startup failures such as a busy port are retried after 2 to 60 seconds. If only local discovery fails, the phone keeps serving Macs that know its address and retries discovery. There is no wake alarm, battery-optimization exemption request, or permanent high-performance Wi-Fi lock. Android and device manufacturers can still suspend networking. This behavior must be evaluated on real phones before release. [Foreground startup restrictions](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)
 
 ## Lifecycle behavior
 
@@ -33,7 +35,7 @@ This implementation has been compiled, not exercised on physical devices. Keep T
 - Occupy the server port or interrupt initialization; confirm useful failure state and successful explicit retry.
 - Toggle Wi-Fi, change access points/addresses, and use a local-only Wi-Fi network; confirm old sockets close and discovery returns.
 - Deny/revoke SMS, contacts, and notification permissions; verify service and UI behavior without a crash or unauthorized access.
-- Stop the app through Android's foreground-service controls, kill its process, and reboot; confirm it stays paused until Start sync.
+- Kill the process, update the app, and reboot; confirm sync resumes. Pause it and repeat; confirm it stays paused. Check manufacturers that restrict background starts.
 - Swipe away the activity, lock the screen, leave the Mac offline overnight, then reconnect; record delivery gaps, recovery, and battery impact.
 - Stall a Mac's socket reads, then pause or switch networks; confirm cleanup remains responsive.
 - Exercise API 26, 29–33, and 34+ foreground-service branches, including timeout callback handling and Android 16 UI insets.

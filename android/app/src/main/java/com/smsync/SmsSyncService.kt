@@ -26,7 +26,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.util.concurrent.Executors
 
-/** User-started remote messaging. All lifecycle decisions are made on the main thread. */
+/** Remote messaging the user turned on. It resumes by itself until the user pauses it. All lifecycle decisions are made on the main thread. */
 class SmsSyncService : Service() {
     companion object {
         private const val TAG = "SmsSyncService"
@@ -50,6 +50,10 @@ class SmsSyncService : Service() {
             private set
         @Volatile var isClientConnected = false
             private set
+        @Volatile private var liveServer: LocalServer? = null
+
+        /** Tell connected Macs to check again when visibility changes without a provider change. */
+        fun announceChange() = worker.execute { liveServer?.broadcastSyncRequired() }
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -62,7 +66,7 @@ class SmsSyncService : Service() {
     private val permissionCheck = object : Runnable {
         override fun run() {
             if (stopping) return
-            if (!hasSmsAccess()) finish("SMS access was removed. Allow access to resume.")
+            if (!hasSmsAccess()) finish("SMS access was removed. Allow access to resume.", R.string.stopped_no_access)
             else main.postDelayed(this, 30_000)
         }
     }
@@ -72,6 +76,7 @@ class SmsSyncService : Service() {
     private class Session(val server: LocalServer) {
         var advertiser: MdnsAdvertiser? = null
         var observer: SmsContentObserver? = null
+        @Volatile var discoverable = true
     }
 
     override fun onBind(intent: Intent): IBinder? = null
@@ -86,13 +91,16 @@ class SmsSyncService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action != ACTION_START) {
+        // Android redelivers a null intent when it restarts the service after killing the process.
+        val resuming = intent == null && SyncRestart.isWanted(this)
+        if (intent?.action != ACTION_START && !resuming) {
+            SyncRestart.setWanted(this, false)
             finish("Sync paused. Tap Start sync to resume.")
             return START_NOT_STICKY
         }
         // A stopped instance can briefly receive another start before onDestroy.
         if (stopping) return START_NOT_STICKY
-        if (foreground) return START_NOT_STICKY
+        if (foreground) return START_STICKY
         try {
             // Promote before any TLS, provider, discovery, or network work.
             if (Build.VERSION.SDK_INT >= 34) {
@@ -105,8 +113,9 @@ class SmsSyncService : Service() {
             }
             foreground = true
             isRunning = true
+            SyncRestart.clearNotice(this)
             if (!hasSmsAccess()) {
-                finish("SMS access is missing. Allow SMS access, then tap Start sync.")
+                finish("SMS access is missing. Allow SMS access, then tap Start sync.", R.string.stopped_no_access)
                 return START_NOT_STICKY
             }
             publish("Waiting for Wi-Fi. Connect your phone and Mac to the same network.")
@@ -114,10 +123,11 @@ class SmsSyncService : Service() {
             observeNetworks()
         } catch (e: Exception) {
             Log.e(TAG, "Could not start sync service", e)
-            finish("Could not start sync. Reopen SMSync and tap Start sync to retry.")
+            finish("Could not start sync. Reopen SMSync and tap Start sync to retry.", R.string.stopped_by_android)
+            return START_NOT_STICKY
         }
-        // Process death, reboot, force-stop and Android's Stop action require an explicit restart.
-        return START_NOT_STICKY
+        // Force stop still requires opening the app; Android delivers nothing until then.
+        return START_STICKY
     }
 
     private fun hasSmsAccess() = PermissionChecker.checkSelfPermission(this, Manifest.permission.READ_SMS) ==
@@ -158,11 +168,18 @@ class SmsSyncService : Service() {
             else "Starting secure sync…")
         worker.execute {
             closeSession()
-            if (address != null && isCurrent(ticket)) openSession(address, ticket)
+            if (address != null && isCurrent(ticket)) openSession(address, ticket, 0)
         }
     }
 
-    private fun openSession(address: String, ticket: Int) {
+    private fun retryDelay(attempt: Int) = minOf(60_000L, 2_000L shl minOf(attempt, 5))
+
+    /** Runs only on the worker, unless the network changed or sync stopped in the meantime. */
+    private fun retryLater(ticket: Int, attempt: Int, action: () -> Unit) {
+        main.postDelayed({ if (isCurrent(ticket)) worker.execute { if (isCurrent(ticket)) action() } }, retryDelay(attempt))
+    }
+
+    private fun openSession(address: String, ticket: Int, attempt: Int) {
         try {
             if (!hasSmsAccess()) throw SecurityException("SMS permission missing")
             val reader = SmsReader(contentResolver)
@@ -184,7 +201,7 @@ class SmsSyncService : Service() {
                 hasContactsAccess = { PermissionChecker.checkSelfPermission(this, Manifest.permission.READ_CONTACTS) ==
                     PermissionChecker.PERMISSION_GRANTED },
                 onSmsAccessLost = { main.post {
-                    if (isCurrent(ticket)) finish("SMS access was removed. Allow access to resume.")
+                    if (isCurrent(ticket)) finish("SMS access was removed. Allow access to resume.", R.string.stopped_no_access)
                 } },
                 codesDelayed = { CompanionAccess.canRequest(this) && CompanionAccess.codesDelayed(this) },
                 onLastMacUnpaired = { CompanionAccess.forget(this) })
@@ -194,22 +211,39 @@ class SmsSyncService : Service() {
             server.startServer()
             val observer = SmsContentObserver(
                 onChanged = { if (isCurrent(ticket)) server.broadcastSyncRequired() },
-                dispatch = { task -> worker.execute { if (isCurrent(ticket)) task() } })
+                // One incoming text raises several provider signals; settle them into one.
+                dispatch = { task -> main.postDelayed({ worker.execute { if (isCurrent(ticket)) task() } }, 300) })
             resources.observer = observer
             contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
             if (!isCurrent(ticket)) { closeSession(); return }
-            resources.advertiser = MdnsAdvertiser(this).also { it.register(address) }
-            if (!isCurrent(ticket)) { closeSession(); return }
+            liveServer = server
+            // A Mac that knows this address can connect now; discovery only helps it find a new one.
             connectionChanged(ticket)
+            advertise(resources, address, ticket, 0)
         } catch (e: Exception) {
             Log.e(TAG, "Could not initialize sync", e)
             closeSession()
             main.post {
-                if (isCurrent(ticket)) finish(if (e is SecurityException)
-                    "SMS access is unavailable. Allow access and tap Start sync."
-                else "Could not start secure sync. Check Wi-Fi and tap Start sync to retry.")
+                if (!isCurrent(ticket)) return@post
+                if (e is SecurityException && !hasSmsAccess()) {
+                    finish("SMS access is unavailable. Allow access and tap Start sync.", R.string.stopped_no_access)
+                } else {
+                    // A busy port or keystore hiccup usually clears; never turn sync off for one.
+                    publish("Could not start secure sync. Trying again in ${retryDelay(attempt) / 1000} seconds.")
+                    retryLater(ticket, attempt) { openSession(address, ticket, attempt + 1) }
+                }
             }
         }
+    }
+
+    private fun advertise(resources: Session, address: String, ticket: Int, attempt: Int) {
+        if (!isCurrent(ticket) || session !== resources) return
+        val advertiser = MdnsAdvertiser(this)
+        val found = try { advertiser.register(address); true }
+            catch (error: Exception) { Log.w(TAG, "Discovery unavailable; sync continues", error); false }
+        if (found) resources.advertiser = advertiser
+        else retryLater(ticket, attempt) { advertise(resources, address, ticket, attempt + 1) }
+        if (resources.discoverable != found) { resources.discoverable = found; connectionChanged(ticket) }
     }
 
     private fun connectionChanged(ticket: Int) {
@@ -217,7 +251,12 @@ class SmsSyncService : Service() {
             if (isCurrent(ticket)) {
                 isReadyForPairing = session != null
                 isClientConnected = session?.server?.hasClients == true
-                publish(if (isClientConnected) "Connected to Mac" else "Ready for your Mac at ${currentAddress?.let { if (it.contains(':')) "[$it]" else it }}:8484")
+                val place = "${currentAddress?.let { if (it.contains(':')) "[$it]" else it }}:8484"
+                publish(when {
+                    isClientConnected -> "Connected to Mac"
+                    session?.discoverable == false -> "Ready, but your Mac can’t find this phone by itself. Enter $place on your Mac."
+                    else -> "Ready for your Mac at $place"
+                })
             }
         }
     }
@@ -226,6 +265,7 @@ class SmsSyncService : Service() {
     private fun closeSession() {
         val resources = session ?: return
         session = null
+        liveServer = null
         resources.observer?.cancel()
         resources.observer?.let { observer ->
             runCatching { contentResolver.unregisterContentObserver(observer) }
@@ -235,8 +275,10 @@ class SmsSyncService : Service() {
         runCatching { resources.advertiser?.deregister() }.onFailure { Log.w(TAG, "Discovery cleanup failed", it) }
     }
 
-    private fun finish(reason: String) {
+    /** A notice means sync ended against the user's wishes and needs them. */
+    private fun finish(reason: String, @androidx.annotation.StringRes notice: Int? = null) {
         if (stopping) return
+        if (notice != null && SyncRestart.isWanted(this)) SyncRestart.showNotice(this, notice)
         stopping = true
         generation++
         isRunning = false
@@ -254,7 +296,7 @@ class SmsSyncService : Service() {
     }
 
     override fun onTimeout(startId: Int, fgsType: Int) {
-        finish("Android paused sync. Open SMSync and tap Start sync to resume.")
+        finish("Android paused sync. Open SMSync and tap Start sync to resume.", R.string.stopped_by_android)
     }
 
     override fun onDestroy() {

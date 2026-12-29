@@ -138,6 +138,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<Button>(R.id.btn_sync).setOnClickListener {
             if (SmsSyncService.isRunning) {
+                SyncRestart.setWanted(this, false)
                 stopService(Intent(this, SmsSyncService::class.java))
             } else {
                 startSyncService()
@@ -151,6 +152,7 @@ class MainActivity : AppCompatActivity() {
                 .setMessage(R.string.revoke_macs_message)
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.revoke_macs_confirm) { _, _ ->
+                    SyncRestart.setWanted(this, false)
                     stopService(Intent(this, SmsSyncService::class.java))
                     work.revokeAll()
                 }.show()
@@ -177,6 +179,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        // Opening the app is enough to resume sync that Android stopped.
+        SyncRestart.resume(this)
         uiHandler.post(refreshRunnable)
         uiHandler.post(pairingRefreshRunnable)
     }
@@ -389,6 +393,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startSyncService() {
         startPending = true
+        SyncRestart.setWanted(this, true)
         refreshStatusUi()
         try {
             startForegroundService(Intent(this, SmsSyncService::class.java).setAction(SmsSyncService.ACTION_START))
@@ -450,6 +455,7 @@ class MainActivity : AppCompatActivity() {
         }, onDone = { allowed ->
             if (isDestroyed) return@request
             finishCodeRequest()
+            if (allowed) SmsSyncService.announceChange()
             Toast.makeText(this, if (allowed) R.string.codes_allowed else R.string.codes_not_allowed, Toast.LENGTH_LONG).show()
         })
     }

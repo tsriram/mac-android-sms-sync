@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Tablets and ChromeOS can install the app; SMS access is checked at runtime. -->
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
@@ -41,6 +42,15 @@
             android:exported="false"
             android:foregroundServiceType="remoteMessaging">
         </service>
+
+        <receiver
+            android:name=".SyncRestartReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

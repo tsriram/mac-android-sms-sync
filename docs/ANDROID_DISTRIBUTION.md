@@ -20,6 +20,7 @@ The main scroll view applies system-window insets. Background operation uses a u
 
 | Permission | Implementation purpose |
 | --- | --- |
+| `RECEIVE_BOOT_COMPLETED` | Resume sync after a restart, only if the user left it on. |
 | `READ_SMS` | Read SMS history and changes from the system provider for paired Macs. The only SMS permission requested. |
 | `READ_CONTACTS` | Resolve contact names for messages; an explicit optional runtime request with denial/settings recovery. See `ONBOARDING.md` for implementation and pending acceptance. |
 | `POST_NOTIFICATIONS` | Show the foreground sync notification on Android 13+; optional and requested only from its own setup action. Denial does not block sync. |
