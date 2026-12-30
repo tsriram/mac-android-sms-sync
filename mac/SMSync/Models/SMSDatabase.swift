@@ -405,9 +405,29 @@ class SMSDatabase: ObservableObject {
     /// New unread texts from one save, and the latest one's text in case it holds a code.
     struct Arrivals { var count = 0; var latest: String? }
 
+    /// The ID range holding the newest saved messages at or below `upper`. Nil when none are left.
+    func newestRange(deviceID: String, upTo upper: Int64, session: SyncSession) async throws -> (after: Int64, upper: Int64)? {
+        let context = try writer()
+        return try await storageOperation(session: session) {
+            try await context.perform {
+                let request = NSFetchRequest<NSDictionary>(entityName: "SMSMessageEntity")
+                request.resultType = .dictionaryResultType
+                request.propertiesToFetch = ["id"]
+                request.predicate = NSPredicate(format: "deviceID == %@ AND id <= %lld", deviceID, upper)
+                request.sortDescriptors = [NSSortDescriptor(key: "id", ascending: false)]
+                request.fetchLimit = 201
+                let ids = try context.fetch(request).compactMap { ($0["id"] as? NSNumber)?.int64Value }
+                guard let newest = ids.first else { return nil }
+                return (after: ids.count > 200 ? ids[200] : 0, upper: newest)
+            }
+        }
+    }
+
     /// The range, upserts, deletions, and cursor are committed together, or all rolled back.
+    /// With `outsidePass`, the page stands alone: it corrects its own range and moves no checkpoint.
+    /// Its value is how many messages the same clean-up already removed.
     @discardableResult
-    func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession, previewOnly: Bool = false, notifyAfter: Date? = nil, removal: RemovalPolicy = .ask, keepMissingAfter: Date? = nil) async throws -> Arrivals {
+    func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession, previewOnly: Bool = false, notifyAfter: Date? = nil, removal: RemovalPolicy = .ask, keepMissingAfter: Date? = nil, outsidePass: Int? = nil) async throws -> Arrivals {
         guard PhoneIdentity.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
         let context = try writer()
         let result: (affected: Set<String>, arrivals: Arrivals) = try await storageOperation(session: session) {
@@ -421,7 +441,8 @@ class SMSDatabase: ObservableObject {
                     stateRequest.predicate = NSPredicate(format: "deviceID == %@", deviceID)
                     let state = try context.fetch(stateRequest).first ?? SyncStateEntity(entity: NSEntityDescription.entity(forEntityName: "SyncStateEntity", in: context)!, insertInto: context)
                     let checkpoint = try state.checkpoint.map { try JSONDecoder().decode(Checkpoint.self, from: $0) }
-                    try page.validate(after: previewOnly ? 0 : checkpoint?.after ?? 0, upper: previewOnly ? nil : checkpoint?.upper)
+                    try page.validate(after: outsidePass != nil ? page.after : previewOnly ? 0 : checkpoint?.after ?? 0,
+                                      upper: outsidePass != nil || previewOnly ? nil : checkpoint?.upper)
                     state.deviceID = deviceID
                     if state.isInserted { state.totalSynced = 0 }
 
@@ -441,7 +462,7 @@ class SMSDatabase: ObservableObject {
                     var missing: [SMSMessageEntity] = []
                     if !previewOnly {
                         missing = byID.values.filter { !incoming.contains($0.id) }
-                        if !page.hasMore {
+                        if !page.hasMore, outsidePass == nil {
                             // A reset/emptied provider can have a lower maximum ID than our previous pass.
                             // Only this writer imports messages; live events never insert beyond the bound.
                             let tail = SMSMessageEntity.fetchRequest()
@@ -454,12 +475,13 @@ class SMSDatabase: ObservableObject {
                         // A later pass removes any that really were deleted.
                         missing.removeAll { ($0.date ?? .distantPast) > keepMissingAfter }
                     }
-                    let removed = (checkpoint?.removed ?? 0) + missing.count
+                    let removedBefore = outsidePass ?? checkpoint?.removed ?? 0
+                    let removed = removedBefore + missing.count
                     if !missing.isEmpty {
                         if removal == .ask {
                             let all = SMSMessageEntity.fetchRequest()
                             all.predicate = NSPredicate(format: "deviceID == %@", deviceID)
-                            let saved = try context.count(for: all) + (checkpoint?.removed ?? 0)
+                            let saved = try context.count(for: all) + removedBefore
                             if Self.isLargeRemoval(removed, of: saved) { throw LargeRemoval(removed: removed, saved: saved) }
                         }
                         for row in missing { affected.insert(row.threadHash ?? "unknown") }
@@ -491,7 +513,7 @@ class SMSDatabase: ObservableObject {
                         row.threadHash = thread
                         affected.insert(row.threadHash!)
                     }
-                    if previewOnly {
+                    if previewOnly || outsidePass != nil {
                         // Recent messages are immediately readable, but never advance authoritative progress.
                     } else if page.hasMore {
                         state.checkpoint = try JSONEncoder().encode(Checkpoint(after: page.next, upper: page.upper, removed: removed))

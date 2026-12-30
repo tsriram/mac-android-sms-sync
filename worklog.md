@@ -464,3 +464,10 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Validation: Android unit tests, lint, and the TLS device test passed; every phone screen was checked on an API 37 emulator. All six Mac scripts passed, including 50,000 messages, impostor phones, wrong codes, and reconnecting after removal. Mac screens were rendered with a stand-in phone, and the drawn code was decoded.
 - The Mac code also paired with the Android app on the emulator, stayed connected, and noticed when the phone removed it. That phone had no messages.
 - Not verified: scanning with a physical camera, the approval dialog with a real Mac, light mode and large text on a phone, and Android before 17.
+
+## 2026-12-29 — Remove recently deleted texts at once
+
+- Reported from the first real use: a text deleted on the phone stayed on the Mac. It did go, but only after the Mac had reread all 24,000 messages, oldest first.
+- The Mac now looks for deletions from the newest messages back and stops when the counts agree. Only the Mac app changes.
+- Validation: the coordinator test covers a recent deletion (one page), the oldest one, and 50,000 messages. All six Mac scripts passed.
+- Not verified: how long a full pass takes on the physical phone. A single text older than the newest 2,000 still needs one.

@@ -209,11 +209,20 @@ struct SyncCoordinatorTests {
         watch.cancel()
         print("PASS: live updates need no polling, full reread, or status change")
 
+        try await phone(["remove": [990], "changed": true, "hint": true])
+        try await wait("a recent deletion", 2) { saved() == 1000 }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let quick = syncs(try await phone(["add": [990], "changed": true, "hint": true, "forget": true]).requests)
+        try check(quick == 1, "A recent deletion needs one page, not \(quick)")
+        try await wait("a restored text", 5) { saved() == 1001 }
+        try await phone(["forget": true])
+        print("PASS: a text deleted on the phone goes at once")
+
         try await phone(["remove": [5], "changed": true, "hint": true])
         try await wait("a deletion", 5) { saved() == 1000 }
-        try await Task.sleep(nanoseconds: 700_000_000) // The row goes with page one of five.
+        try await Task.sleep(nanoseconds: 700_000_000) // Searched from the newest back.
         let pages = syncs(try await phone(["forget": true]).requests)
-        try check(pages == 5, "A deletion needs exactly one full pass, not \(pages) pages")
+        try check(pages == 5, "The oldest deletion needs five pages, not \(pages)")
         print("PASS: deletions still reconcile")
 
         try await wait("idle") { model.canSync }

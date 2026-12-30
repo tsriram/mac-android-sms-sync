@@ -549,6 +549,29 @@ class SyncViewModel: ObservableObject {
         catch { return false /* Optional; authoritative pages still reconcile history. */ }
     }
 
+    /// Looks for deleted messages from the newest back, and stops as soon as the counts agree.
+    /// A full pass reads oldest first, so a text deleted a moment ago would be the last to go.
+    private func removeRecentlyDeleted(total: Int, identity: String, writer: SMSDatabase.SyncSession,
+                                       revision: UUID, keepMissingAfter: Date?) async throws {
+        let before = try database.latestMessageCount(deviceID: identity)
+        // A large loss must ask before anything goes, which the full pass does.
+        guard !SMSDatabase.isLargeRemoval(before - total, of: before) else { return }
+        var upper = Int64.max
+        for _ in 0..<10 { // Older deletions are left to the full pass.
+            let saved = try database.latestMessageCount(deviceID: identity)
+            guard saved > total,
+                  let range = try await database.newestRange(deviceID: identity, upTo: upper, session: writer) else { return }
+            let page = try await syncClient.fetchSyncPage(after: range.after, upper: range.upper)
+            try Task.checkCancellation()
+            guard connectionRevision == revision else { throw CancellationError() }
+            try await database.applySyncPage(page, deviceID: identity, session: writer,
+                keepMissingAfter: keepMissingAfter, outsidePass: max(0, before - saved))
+            guard connectionRevision == revision else { throw CancellationError() }
+            guard range.after > 0 else { return }
+            upper = range.after
+        }
+    }
+
     private func showLiveState() {
         switch (connectionState, webSocketManager.isConnected) {
         case (.connected, true), (.polling, false): break
@@ -609,11 +632,14 @@ class SyncViewModel: ObservableObject {
                 if info.recentPreview == true {
                     savedRecent = try await saveRecent(identity: identity, writer: writer, revision: revision)
                 }
-                // Equal counts mean the newest messages were the whole difference. Deletions, or more
-                // new messages than the preview holds, leave the counts unequal and need a full pass.
+                // Equal counts mean the newest messages were the whole difference. Fewer on the phone
+                // means deletions, usually recent ones. Anything still unequal needs a full pass.
                 if verified, savedRecent,
                    let total = try await syncClient.fetchDeviceInfo(totals: true).totalSMS {
                     try Task.checkCancellation()
+                    guard connectionRevision == revision else { return }
+                    try await removeRecentlyDeleted(total: total, identity: identity, writer: writer, revision: revision,
+                        keepMissingAfter: info.codesDelayed == true ? Date(timeIntervalSinceNow: -4 * 3600) : nil)
                     guard connectionRevision == revision else { return }
                     if total == (try database.latestMessageCount(deviceID: identity)) {
                         if verifiedHistoryRevision != nil { verifiedHistoryRevision = info.historyRevision }
