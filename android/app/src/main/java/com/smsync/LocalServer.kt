@@ -14,7 +14,8 @@ class LocalServer(
     private val authManager: AuthManager,
     private val onClientConnected: () -> Unit,
     private val onClientDisconnected: () -> Unit = {},
-    private val onDataRequested: () -> Unit = {},
+    /** Called with true while a long history is still being copied. */
+    private val onDataRequested: (Boolean) -> Unit = {},
     hostname: String? = null,
     private val isAvailable: () -> Boolean = { true },
     private val hasContactsAccess: () -> Boolean = { true },
@@ -22,8 +23,17 @@ class LocalServer(
     private val codesDelayed: () -> Boolean = { false },
     private val onLastMacUnpaired: () -> Unit = {},
     private val numberRegion: String? = null,
-    private val conversationKey: (String) -> String? = { null }
+    private val conversationKey: (String) -> String? = { null },
+    private val fingerprint: () -> String = TlsIdentity::fingerprint,
+    private val approvingCodes: () -> Boolean = { false },
+    private val onPaired: () -> Unit = {}
 ) : NanoWSD(hostname, 8484) {
+
+    companion object {
+        /** The only request body the phone accepts. */
+        internal const val PAIR_BODY = 141
+        private val PAIR_FORM = Regex("nonce=([0-9a-f]{64})&proof=([0-9a-f]{64})")
+    }
 
     private val historyEpoch = java.util.UUID.randomUUID().toString()
     private val historyGeneration = java.util.concurrent.atomic.AtomicLong(0)
@@ -104,24 +114,24 @@ class LocalServer(
             if (session.method != Method.POST) {
                 return jsonResponse(JSONObject().put("error", "Use POST to pair"), Response.Status.METHOD_NOT_ALLOWED)
             }
-            // PINs belong in the request body, never a URL or discovery response.
+            // Proofs belong in the request body, never a URL or discovery response.
             if (session.headers["content-type"]?.substringBefore(';')?.trim() != "application/x-www-form-urlencoded") {
                 return jsonResponse(JSONObject().put("error", "Expected form data"), Response.Status.BAD_REQUEST)
             }
-            if (bodyLength != "10") return jsonResponse(JSONObject().put("error", "Expected a six-digit PIN"), Response.Status.BAD_REQUEST)
-            val body = ByteArray(10)
+            if (bodyLength != PAIR_BODY.toString()) return jsonResponse(JSONObject().put("error", "Expected a pairing proof"), Response.Status.BAD_REQUEST)
+            val body = ByteArray(PAIR_BODY)
             var read = 0
             while (read < body.size) {
                 val count = session.inputStream.read(body, read, body.size - read)
                 if (count < 0) throw IOException("Incomplete pairing request")
                 read += count
             }
-            val form = String(body, Charsets.US_ASCII)
-            if (!Regex("pin=[0-9]{6}").matches(form)) return jsonResponse(JSONObject().put("error", "Invalid PIN format"), Response.Status.BAD_REQUEST)
+            val form = PAIR_FORM.matchEntire(String(body, Charsets.US_ASCII))
+                ?: return jsonResponse(JSONObject().put("error", "Invalid pairing proof"), Response.Status.BAD_REQUEST)
             // Optional and untrusted: shown only in this phone's list of paired Macs.
             val name = session.headers["x-smsync-mac-name"]?.takeIf { it.length <= 768 }
                 ?.let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrNull() }
-            return handlePair(mapOf("pin" to form.substring(4)), name)
+            return handlePair(form.groupValues[1], form.groupValues[2], name)
         }
 
         if (uri !in setOf("/api/info", "/api/recent", "/api/sync", "/api/sms", "/api/contacts", "/api/unpair", "/ws")) {
@@ -177,6 +187,8 @@ class LocalServer(
             put("historyRevision", "$historyEpoch:${historyGeneration.get()}:${if (delayed) 1 else 0}")
             // Visibility changes without a provider change, so it is part of the revision above.
             put("codesDelayed", delayed)
+            // The user is approving codes on this phone now, so the Mac should make itself findable.
+            if (delayed && approvingCodes()) put("approvingCodes", true)
             put("recentPreview", true)
             // Conversation keys depend on it, so a change makes the Mac check its whole copy.
             numberRegion?.let { put("numberRegion", it) }
@@ -197,25 +209,14 @@ class LocalServer(
         })
     }
 
-    private fun handlePair(params: Map<String, String>, macName: String?): NanoHTTPD.Response {
-        val pin = params["pin"] ?: return jsonResponse(
-            JSONObject().apply { put("paired", false); put("error", "Missing pin") },
-            Response.Status.BAD_REQUEST
-        )
-
-        val deviceToken = authManager.pair(pin, macName)
-        if (deviceToken != null) {
-            val json = JSONObject().apply {
-                put("paired", true)
-                put("deviceToken", deviceToken)
-            }
-            return jsonResponse(json)
-        }
-
-        return jsonResponse(
-            JSONObject().apply { put("paired", false); put("error", "Invalid pin") },
-            Response.Status.UNAUTHORIZED
-        )
+    private fun handlePair(nonce: String, proof: String, macName: String?): NanoHTTPD.Response {
+        // The same reply for "not waiting" and "wrong code" tells a stranger nothing.
+        val answer = PairingOffer.answer(fingerprint(), nonce, proof, issue = { authManager.issue(macName) },
+            stillValid = { authManager.isAuthorized("Bearer $it") })
+            ?: return jsonResponse(JSONObject().put("paired", false), Response.Status.UNAUTHORIZED)
+        onPaired()
+        return jsonResponse(JSONObject().put("paired", true).put("deviceToken", answer.token)
+            .put("proof", answer.proof).put("deviceName", android.os.Build.MODEL))
     }
 
     private fun handleSync(params: Map<String, String>): NanoHTTPD.Response {
@@ -238,7 +239,7 @@ class LocalServer(
                 put("protocol", 2); put("after", after); put("upper", page.upper)
                 put("next", if (cut) rows.last().getLong("id") else page.next)
                 put("hasMore", cut || page.hasMore); put("messages", JSONArray(rows))
-            }).also { onDataRequested() }
+            }).also { onDataRequested(cut || page.hasMore) }
         } catch (error: ProtocolLimits.Exceeded) { throw error
         } catch (_: IOException) {
             jsonResponse(JSONObject().put("error", "SMS provider unavailable; retry sync"), Response.Status.SERVICE_UNAVAILABLE)
@@ -257,7 +258,7 @@ class LocalServer(
             put("total", smsReader.getTotalCount())
             put("hasMore", offset + limit < smsReader.getTotalCount())
         }
-        onDataRequested()
+        onDataRequested(false)
         return jsonResponse(json)
     }
 
@@ -279,7 +280,7 @@ class LocalServer(
             if (contactBytes > ProtocolLimits.RESPONSE_BYTES) break // Keep the names that fit.
             contactsArray.put(value)
         }
-        onDataRequested()
+        onDataRequested(false)
         return jsonResponse(JSONObject().apply {
             put("contacts", contactsArray)
             put("total", contactsArray.length())

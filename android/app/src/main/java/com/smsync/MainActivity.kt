@@ -2,543 +2,697 @@ package com.smsync
 
 import android.Manifest
 import android.app.NotificationManager
+import android.bluetooth.BluetoothManager
 import android.content.ActivityNotFoundException
-import android.net.Uri
-import android.provider.Settings
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.widget.Button
+import android.os.SystemClock
+import android.provider.Settings
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
-import com.google.android.material.card.MaterialCardView
-import java.util.Date
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
+import com.smsync.databinding.ActivityMainBinding
+import com.smsync.databinding.RowItemBinding
+import com.smsync.databinding.ScreenHomeBinding
+import com.smsync.databinding.ScreenScanBinding
+import com.smsync.databinding.ScreenSettingsBinding
+import com.smsync.databinding.ScreenStepBinding
+import com.smsync.databinding.ScreenTypeBinding
 import java.util.Locale
 
+/** One screen at a time, chosen from what is actually true, so a restart always lands in the right place. */
 class MainActivity : AppCompatActivity() {
+    private enum class Screen { WELCOME, SCAN, TYPE, CONNECTING, CODES, NAMES, HOME, SETTINGS }
 
-    private lateinit var permissionActions: android.view.View
-    private lateinit var btnGrantSms: Button
-    private lateinit var tvConnectionState: TextView
-    private lateinit var tvServerStatus: TextView
-    private lateinit var statusDot: android.view.View
-    private lateinit var tvSmsCount: TextView
-    private lateinit var tvContactCount: TextView
-    private lateinit var tvLastSync: TextView
-    private lateinit var cardPin: MaterialCardView
-    private lateinit var tvPin: TextView
-    private lateinit var tvPinHint: TextView
+    /** Where the user chose to be. Everything else follows from permissions and paired Macs. */
+    private enum class Place { DEFAULT, SETTINGS, ADD_MAC, CODES }
 
+    private lateinit var root: ActivityMainBinding
     private lateinit var work: ActivityWorkModel
-    private var receiverRegistered = false
-    private var startPending = false
-    private var revoking = false
-    private var pairingInProgress = false
-    private var optionalExpanded = false
-    private var permissionRequestCode = 0
-    private var codeRequestPending = false
-    private val codeAccessDialog = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.StartIntentSenderForResult()) { finishCodeRequest() }
-    private val uiHandler = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("smsync_prefs", MODE_PRIVATE) }
+    private val ui = Handler(Looper.getMainLooper())
+
+    private var place = Place.DEFAULT
+    private var typing = false
+    private var typed = ""
+    private var connecting = false
+    private var connectingSince = 0L
+    private var codeExpired = false
+    private var cameraAsked = false
+    private var cameraFailed = false
+    private var codesPending = false
+    private var codesFailed = false
+    private var permissionPending = false
+
+    private var shown: Screen? = null
+    private var render: () -> Unit = {}
+    private var scanner: CodeScanner? = null
+
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        permissionPending = false
+        val asked = askedPermission ?: return@registerForActivityResult
+        askedPermission = null
+        prefs.edit().putInt("permission_refused_$asked", if (granted) 0 else refusals(asked) + 1).apply()
+        when (asked) {
+            Manifest.permission.READ_SMS -> if (granted) startSync()
+            Manifest.permission.READ_CONTACTS -> {
+                prefs.edit().putBoolean(NAMES_ANSWERED, true).apply()
+                if (granted) SmsSyncService.announceChange()
+            }
+        }
+        update()
+    }
+    private var askedPermission: String? = null
+    private val codeDialog = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        // Allowing is reported separately; closing the dialog any other way is not an error.
+        if (it.resultCode != RESULT_OK) finishApproval(false)
+    }
 
     private val statusReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) {
-            val status = intent.getStringExtra(SmsSyncService.EXTRA_SERVER_STATUS)
-            if (status != null) {
-                tvServerStatus.text = status
-            }
-            startPending = false
-            refreshStatusUi()
-        }
+        override fun onReceive(context: Context, intent: Intent) { work.refresh(); update() }
     }
-
-    private val refreshRunnable = object : Runnable {
+    private val tick = object : Runnable {
         override fun run() {
-            refreshStatusUi()
-            refreshCounts()
-            uiHandler.postDelayed(this, 3_000)
-        }
-    }
-
-    private val pairingRefreshRunnable = object : Runnable {
-        override fun run() {
-            work.refreshPairingCode()
-            work.security.value?.let { renderPairingCode(it) }
-            uiHandler.postDelayed(this, 1_000)
+            work.refresh()
+            update()
+            ui.postDelayed(this, 1_500)
         }
     }
 
     companion object {
-        private const val SMS_PERMISSION_CODE = 1001
-        private const val CONTACTS_PERMISSION_CODE = 1002
-        private const val NOTIFICATIONS_PERMISSION_CODE = 1003
-        private const val PREFS_NAME = "smsync_prefs"
+        private const val NAMES_ANSWERED = "names_answered"
+        private const val CODES_ANSWERED = "codes_answered"
+        private const val SETUP_DONE = "setup_done"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
-        for (id in listOf(R.id.tv_setup_step, R.id.pairing_heading, R.id.stats_heading, R.id.codes_heading, R.id.tv_connection_state)) {
-            androidx.core.view.ViewCompat.setAccessibilityHeading(findViewById(id), true)
+        root = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(root.root)
+        ViewCompat.setOnApplyWindowInsetsListener(root.root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or
+                WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
         }
-        for (id in listOf(R.id.tv_sms_count_group, R.id.tv_contact_count_group, R.id.tv_last_sync_group)) {
-            androidx.core.view.ViewCompat.setScreenReaderFocusable(findViewById(id), true)
+        savedInstanceState?.let {
+            place = Place.values()[it.getInt("place")]
+            typing = it.getBoolean("typing"); typed = it.getString("typed", "")
+            connecting = it.getBoolean("connecting"); connectingSince = it.getLong("connectingSince")
+            cameraAsked = it.getBoolean("cameraAsked"); codesFailed = it.getBoolean("codesFailed")
+            askedPermission = it.getString("askedPermission"); permissionPending = askedPermission != null
         }
-        optionalExpanded = savedInstanceState?.getBoolean("optionalExpanded") ?: false
-        permissionRequestCode = savedInstanceState?.getInt("permissionRequestCode") ?: 0
-
-        permissionActions = findViewById(R.id.permission_actions)
-        btnGrantSms = findViewById(R.id.btn_grant_sms)
-        tvConnectionState = findViewById(R.id.tv_connection_state)
-        tvServerStatus = findViewById(R.id.tv_server_status)
-        statusDot = findViewById(R.id.status_dot)
-        tvSmsCount = findViewById(R.id.tv_sms_count)
-        tvContactCount = findViewById(R.id.tv_contact_count)
-        tvLastSync = findViewById(R.id.tv_last_sync)
-        cardPin = findViewById(R.id.card_pin)
-        tvPin = findViewById(R.id.tv_pin)
-        tvPinHint = findViewById(R.id.tv_pin_hint)
-
-        findViewById<Button>(R.id.btn_contact_region).setOnClickListener { chooseContactRegion() }
-        updateContactRegion()
-        btnGrantSms.setOnClickListener { requestAccess(Manifest.permission.READ_SMS, SMS_PERMISSION_CODE) }
-        findViewById<Button>(R.id.btn_optional_access).setOnClickListener {
-            optionalExpanded = !optionalExpanded
-            refreshPermissionsUi()
-        }
-        findViewById<Button>(R.id.btn_contacts_access).setOnClickListener {
-            requestAccess(Manifest.permission.READ_CONTACTS, CONTACTS_PERMISSION_CODE)
-        }
-        findViewById<Button>(R.id.btn_notifications_access).setOnClickListener {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasAccess(Manifest.permission.POST_NOTIFICATIONS)) {
-                requestAccess(Manifest.permission.POST_NOTIFICATIONS, NOTIFICATIONS_PERMISSION_CODE)
-            } else { openPermissionSettings(Manifest.permission.POST_NOTIFICATIONS) }
-        }
-        findViewById<Button>(R.id.btn_pair_pin).setOnClickListener { showPairingPin() }
-        findViewById<Button>(R.id.btn_regenerate_code).setOnClickListener {
-            val active = work.security.value?.let { it.code != null && it.remainingMillis() > 0 } == true
-            if (active) {
-                androidx.appcompat.app.AlertDialog.Builder(this)
-                    .setTitle(R.string.pairing_replace_title)
-                    .setMessage(R.string.pairing_replace_message)
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(R.string.pairing_new_code) { _, _ -> regeneratePairingCode() }
-                    .show()
-            } else { regeneratePairingCode() }
-        }
-        findViewById<Button>(R.id.btn_sync).setOnClickListener {
-            if (SmsSyncService.isRunning) {
-                SyncRestart.setWanted(this, false)
-                stopService(Intent(this, SmsSyncService::class.java))
-            } else {
-                startSyncService()
-            }
-        }
-
-        findViewById<Button>(R.id.btn_allow_codes).setOnClickListener { requestCodeAccess() }
-        findViewById<Button>(R.id.btn_revoke_devices).setOnClickListener { work.loadPairedMacs() }
+        onBackPressedDispatcher.addCallback(this, back)
         work = androidx.lifecycle.ViewModelProvider(this)[ActivityWorkModel::class.java]
-        work.counts.observe(this) { counts ->
-            tvSmsCount.text = counts.sms?.let { formatCount(it) } ?: getString(R.string.count_unknown)
-            tvContactCount.text = counts.contacts?.let { formatCount(it) } ?: getString(R.string.count_unknown)
-            renderCodeAccess(counts.codesDelayed)
-        }
-        work.security.observe(this) { state ->
-            revoking = state.revoking
-            pairingInProgress = state.busy && !state.revoking
-            refreshStatusUi()
-            renderPairingCode(state)
-            state.message?.let {
-                Toast.makeText(this, it, Toast.LENGTH_LONG).show()
-                work.consumeMessage()
-            }
-        }
-        work.pairedMacs.observe(this) { macs ->
-            if (macs != null) { work.consumePairedMacs(); showPairedMacs(macs) }
-        }
-        registerStatusReceiver()
-        refreshStatusUi()
-    }
-
-    private fun showPairedMacs(macs: List<AuthManager.PairedMac>) {
-        val dialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.paired_macs_title)
-            .setNegativeButton(R.string.paired_macs_close, null)
-        if (macs.isEmpty()) {
-            dialog.setMessage(R.string.paired_macs_none).show()
-            return
-        }
-        fun date(at: Long) = android.text.format.DateUtils.getRelativeTimeSpanString(at,
-            System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
-        fun name(mac: AuthManager.PairedMac) = mac.name ?: getString(R.string.paired_mac_unnamed)
-        val rows = macs.map { mac ->
-            name(mac) + "\n" + (mac.seenAt?.let { getString(R.string.paired_mac_seen, date(it)) }
-                ?: mac.pairedAt?.let { getString(R.string.paired_mac_paired, date(it)) }
-                ?: getString(R.string.paired_mac_unknown))
-        }
-        dialog.setItems(rows.toTypedArray()) { _, index ->
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle(getString(R.string.revoke_mac_title, name(macs[index])))
-                .setMessage(R.string.revoke_mac_message)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.revoke_mac_confirm) { _, _ -> work.revokeMac(macs[index].id) }
-                .show()
-        }.setNeutralButton(R.string.remove_paired_macs) { _, _ -> confirmRemoveAll() }.show()
-    }
-
-    private fun confirmRemoveAll() {
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.revoke_macs_title)
-            .setMessage(R.string.revoke_macs_message)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.revoke_macs_confirm) { _, _ ->
-                SyncRestart.setWanted(this, false)
-                stopService(Intent(this, SmsSyncService::class.java))
-                work.revokeAll()
-            }.show()
+        work.pairings.observe(this) { update() }
+        work.message.observe(this) { if (it != null) { toast(getString(it)); work.consumeMessage() } }
+        ContextCompat.registerReceiver(this, statusReceiver, IntentFilter(SmsSyncService.ACTION_STATUS),
+            ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onStart() {
         super.onStart()
         // Opening the app is enough to resume sync that Android stopped.
         SyncRestart.resume(this)
-        uiHandler.post(refreshRunnable)
-        uiHandler.post(pairingRefreshRunnable)
+        cameraFailed = false
+        ui.post(tick)
     }
 
     override fun onStop() {
+        ui.removeCallbacks(tick)
         super.onStop()
-        uiHandler.removeCallbacks(refreshRunnable)
-        uiHandler.removeCallbacks(pairingRefreshRunnable)
-        work.stopVisibleWork()
-    }
-
-    override fun onResume() {
-        super.onResume()
-        refreshStatusUi()
     }
 
     override fun onDestroy() {
-        uiHandler.removeCallbacksAndMessages(null)
-        if (receiverRegistered) {
-            unregisterReceiver(statusReceiver)
-            receiverRegistered = false
-        }
+        ui.removeCallbacksAndMessages(null)
+        scanner?.stop()
+        unregisterReceiver(statusReceiver)
         super.onDestroy()
     }
 
-    private fun registerStatusReceiver() {
-        if (receiverRegistered) return
-        val filter = IntentFilter(SmsSyncService.ACTION_STATUS)
-        // Compat enforces the same private-sender rule on Android 12 and older.
-        ContextCompat.registerReceiver(this, statusReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        receiverRegistered = true
-    }
-
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean("optionalExpanded", optionalExpanded)
-        outState.putInt("permissionRequestCode", permissionRequestCode)
+        outState.putInt("place", place.ordinal)
+        outState.putBoolean("typing", typing); outState.putString("typed", typed)
+        outState.putBoolean("connecting", connecting); outState.putLong("connectingSince", connectingSince)
+        outState.putBoolean("cameraAsked", cameraAsked); outState.putBoolean("codesFailed", codesFailed)
+        outState.putString("askedPermission", askedPermission)
         super.onSaveInstanceState(outState)
     }
 
-    private fun hasAccess(permission: String): Boolean =
-        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+    // region Choosing the screen
 
-    private fun needsSettings(permission: String): Boolean =
-        !hasAccess(permission) && getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            .getBoolean("permission_answered_$permission", false) &&
-            !ActivityCompat.shouldShowRequestPermissionRationale(this, permission)
-
-    private fun notificationsEnabled(): Boolean {
-        val channel = getSystemService(NotificationManager::class.java)
-            .getNotificationChannel(SmsSyncService.CHANNEL_ID)
-        return NotificationManagerCompat.from(this).areNotificationsEnabled() &&
-            channel?.importance != NotificationManager.IMPORTANCE_NONE
+    private val back = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = goBack()
     }
 
-    private fun refreshPermissionsUi() {
-        val smsAllowed = hasAccess(Manifest.permission.READ_SMS)
-        permissionActions.visibility = if (smsAllowed) android.view.View.GONE else android.view.View.VISIBLE
-        btnGrantSms.setText(if (needsSettings(Manifest.permission.READ_SMS)) R.string.open_sms_settings else R.string.grant_sms_permission)
-        btnGrantSms.isEnabled = permissionRequestCode == 0
-        findViewById<TextView>(R.id.tv_sms_permission_status).apply {
-            setText(if (needsSettings(Manifest.permission.READ_SMS)) R.string.sms_denied_settings else R.string.sms_denied_retry)
-            visibility = if (getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-                .getBoolean("permission_answered_${Manifest.permission.READ_SMS}", false) ||
-                ActivityCompat.shouldShowRequestPermissionRationale(this@MainActivity, Manifest.permission.READ_SMS)) {
-                android.view.View.VISIBLE
-            } else { android.view.View.GONE }
+    private fun goBack() {
+        when (shown) {
+            Screen.CONNECTING -> { PairingOffer.cancel(); connecting = false }
+            Screen.TYPE -> typing = false
+            Screen.SCAN -> place = Place.SETTINGS
+            else -> place = Place.DEFAULT
         }
-        findViewById<Button>(R.id.btn_optional_access).apply {
-            visibility = if (smsAllowed) android.view.View.VISIBLE else android.view.View.GONE
-            setText(if (optionalExpanded) R.string.optional_access_hide else R.string.optional_access_show)
-            androidx.core.view.ViewCompat.setStateDescription(this,
-                getString(if (optionalExpanded) R.string.access_expanded else R.string.access_collapsed))
-        }
-        findViewById<android.view.View>(R.id.optional_access).visibility =
-            if (smsAllowed && optionalExpanded) android.view.View.VISIBLE else android.view.View.GONE
-
-        val contactsAllowed = hasAccess(Manifest.permission.READ_CONTACTS)
-        findViewById<TextView>(R.id.tv_contacts_access).text = getString(
-            if (contactsAllowed) R.string.contacts_access_allowed else R.string.contacts_access_help) +
-            if (needsSettings(Manifest.permission.READ_CONTACTS)) "\n" + getString(R.string.optional_denied_settings) else ""
-        findViewById<Button>(R.id.btn_contacts_access).apply {
-            setText(if (contactsAllowed || needsSettings(Manifest.permission.READ_CONTACTS)) R.string.open_contacts_settings else R.string.allow_contacts)
-            isEnabled = permissionRequestCode == 0
-        }
-        val notificationsAllowed = notificationsEnabled()
-        val notificationSettings = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            hasAccess(Manifest.permission.POST_NOTIFICATIONS) || needsSettings(Manifest.permission.POST_NOTIFICATIONS)
-        findViewById<TextView>(R.id.tv_notifications_access).text = getString(
-            if (notificationsAllowed) R.string.notifications_access_allowed else R.string.notifications_access_help) +
-            if (!notificationsAllowed && notificationSettings) "\n" + getString(R.string.optional_denied_settings) else ""
-        findViewById<Button>(R.id.btn_notifications_access).apply {
-            setText(if (notificationSettings) R.string.open_notification_settings else R.string.allow_notifications)
-            isEnabled = permissionRequestCode == 0
-        }
-
-        val (title, detail) = when {
-            !smsAllowed -> R.string.setup_sms_step to R.string.setup_sms_help
-            startPending -> R.string.setup_starting_step to R.string.setup_starting_help
-            !SmsSyncService.isRunning -> R.string.setup_start_step to R.string.setup_start_help
-            !SmsSyncService.isReadyForPairing -> R.string.setup_network_step to R.string.setup_network_help
-            SmsSyncService.isClientConnected -> R.string.setup_connected_step to R.string.setup_connected_help
-            else -> R.string.setup_pair_step to R.string.setup_pair_help
-        }
-        findViewById<TextView>(R.id.tv_setup_step).setText(title)
-        findViewById<TextView>(R.id.tv_setup_help).setText(detail)
+        update()
     }
 
-    private fun requestAccess(permission: String, requestCode: Int) {
-        if (permissionRequestCode != 0) return
-        // The visible disclosure/rationale precedes this explicit user action.
-        if (hasAccess(permission) || needsSettings(permission)) {
+    private fun canGoBack(screen: Screen) = when (screen) {
+        Screen.CONNECTING, Screen.TYPE, Screen.SETTINGS -> true
+        Screen.SCAN -> place == Place.ADD_MAC
+        Screen.CODES -> place == Place.CODES
+        else -> false
+    }
+
+    private fun choose(state: ActivityWorkModel.Pairings): Screen {
+        val paired = state.macs.isNotEmpty()
+        val done = prefs.getBoolean(SETUP_DONE, false) && paired
+        if (!hasAccess(Manifest.permission.READ_SMS) && !done) return Screen.WELCOME
+        if (connecting) return Screen.CONNECTING
+        if (!paired || place == Place.ADD_MAC) return if (typing) Screen.TYPE else Screen.SCAN
+        if (place == Place.CODES && state.codesDelayed) return Screen.CODES
+        if (place == Place.SETTINGS) return Screen.SETTINGS
+        if (done) return Screen.HOME
+        if (state.codesDelayed && !prefs.getBoolean(CODES_ANSWERED, false)) return Screen.CODES
+        if (!hasAccess(Manifest.permission.READ_CONTACTS) && !prefs.getBoolean(NAMES_ANSWERED, false)) return Screen.NAMES
+        prefs.edit().putBoolean(SETUP_DONE, true).apply()
+        return Screen.HOME
+    }
+
+    private fun update() {
+        val state = work.pairings.value ?: return
+        if (connecting) {
+            when (PairingOffer.state()) {
+                PairingOffer.State.WAITING -> {}
+                PairingOffer.State.NONE -> { connecting = false; codeExpired = true }
+                // The list is read separately, so wait for it to include the new Mac.
+                PairingOffer.State.ADMITTED -> if (state.macs.isNotEmpty()) {
+                    connecting = false; typing = false; typed = ""
+                    if (place == Place.ADD_MAC) { place = Place.SETTINGS; toast(getString(R.string.mac_added)) }
+                }
+            }
+        }
+        val screen = choose(state)
+        // Pairing needs this phone to be reachable; there is nothing to pause yet.
+        if (screen in setOf(Screen.SCAN, Screen.TYPE, Screen.CONNECTING) && !SmsSyncService.isRunning) startSync()
+        back.isEnabled = canGoBack(screen)
+        if (screen != shown) {
+            scanner?.stop(); scanner = null
+            shown = screen
+            root.screen.removeAllViews()
+            render = when (screen) {
+                Screen.WELCOME -> welcome()
+                Screen.SCAN -> scan()
+                Screen.TYPE -> type()
+                Screen.CONNECTING -> connect()
+                Screen.CODES -> codes()
+                Screen.NAMES -> names()
+                Screen.HOME -> home()
+                Screen.SETTINGS -> settings()
+            }
+            val dark = screen == Screen.SCAN
+            root.screen.setBackgroundColor(color(if (dark) R.color.scan_bg else R.color.page_bg))
+            val light = !dark && resources.getBoolean(R.bool.light_system_bars)
+            WindowInsetsControllerCompat(window, root.root).apply {
+                isAppearanceLightStatusBars = light; isAppearanceLightNavigationBars = light
+            }
+            if (Build.VERSION.SDK_INT < 35) @Suppress("DEPRECATION") {
+                window.statusBarColor = color(if (dark) R.color.scan_bg else R.color.page_bg)
+                if (Build.VERSION.SDK_INT >= 27) window.navigationBarColor = window.statusBarColor
+            }
+        }
+        render()
+    }
+
+    // endregion
+    // region Setup screens
+
+    private fun step(number: Int, art: Int, @StringRes title: Int, @StringRes text: Int) =
+        ScreenStepBinding.inflate(layoutInflater, root.screen, true).apply {
+            progress(progress, number, false)
+            layoutInflater.inflate(art, this.art, true)
+            heading(this.title)
+            this.title.setText(title)
+            body.setText(text)
+        }
+
+    /** Android 17 adds a step, so earlier versions show one fewer. */
+    private fun progress(view: LinearLayout, number: Int, dark: Boolean) {
+        val total = if (CompanionAccess.canRequest(this)) 4 else 3
+        val current = if (total == 3 && number == 4) 3 else number
+        view.isVisible = number > 0
+        view.removeAllViews()
+        repeat(total) { index ->
+            view.addView(View(this).apply {
+                setBackgroundResource(R.drawable.bg_segment)
+                backgroundTintList = ColorStateList.valueOf(color(when {
+                    index < current -> if (dark) R.color.scan_accent else R.color.accent
+                    dark -> R.color.scan_card
+                    else -> R.color.divider
+                }))
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                if (index > 0) marginStart = dp(6)
+            })
+        }
+        view.contentDescription = getString(R.string.step_of, current, total)
+        ViewCompat.setScreenReaderFocusable(view, true)
+    }
+
+    private fun welcome(): () -> Unit {
+        val view = step(1, R.layout.art_devices, R.string.welcome_title, R.string.welcome_body)
+        row(view.rows, R.drawable.ic_lock, R.string.welcome_private, getString(R.string.welcome_private_detail))
+        row(view.rows, R.drawable.ic_eye, R.string.welcome_reads, getString(R.string.welcome_reads_detail))
+        row(view.rows, R.drawable.ic_chat, R.string.welcome_no_sending, getString(R.string.welcome_no_sending_detail))
+        view.secondary.isVisible = false
+        view.footnote.isVisible = true
+        view.footnote.setText(R.string.welcome_scope)
+        view.primary.setOnClickListener { request(Manifest.permission.READ_SMS) }
+        return {
+            val blocked = needsSettings(Manifest.permission.READ_SMS)
+            view.primary.setText(if (blocked) R.string.open_settings else R.string.welcome_allow)
+            problem(view.problem, when {
+                blocked -> R.string.welcome_blocked
+                refusals(Manifest.permission.READ_SMS) > 0 -> R.string.welcome_denied
+                else -> null
+            })
+        }
+    }
+
+    private fun scan(): () -> Unit {
+        val view = ScreenScanBinding.inflate(layoutInflater, root.screen, true)
+        progress(view.progress, if (place == Place.ADD_MAC) 0 else 2, true)
+        heading(view.title)
+        view.typeCode.setOnClickListener { typing = true; update() }
+        view.cameraAllow.setOnClickListener { cameraFailed = false; request(Manifest.permission.CAMERA) }
+        view.network.setOnClickListener { if (offline()) open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+        val hasCamera = packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+        return {
+            val allowed = hasAccess(Manifest.permission.CAMERA)
+            if (hasCamera && !allowed && !cameraAsked && !permissionPending) {
+                cameraAsked = true
+                request(Manifest.permission.CAMERA)
+            }
+            val usable = hasCamera && allowed && !cameraFailed
+            if (usable && scanner == null) {
+                scanner = CodeScanner(this, onCode = ::connectTo, onFailure = { cameraFailed = true; scanner = null; update() })
+                    .also { it.start(this, view.preview) }
+            }
+            view.cameraOff.isVisible = !usable && !permissionPending
+            view.cameraAllow.isVisible = hasCamera
+            view.cameraAllow.setText(when {
+                allowed -> R.string.try_again
+                needsSettings(Manifest.permission.CAMERA) -> R.string.open_settings
+                else -> R.string.scan_allow_camera
+            })
+            view.cameraMessage.setText(if (allowed || !hasCamera) R.string.scan_camera_failed else R.string.scan_camera_needed)
+            view.problem.isVisible = codeExpired
+            view.problem.setText(R.string.connect_expired)
+            view.networkIcon.setImageResource(if (offline()) R.drawable.ic_wifi_off else R.drawable.ic_wifi)
+            view.networkText.setText(if (offline()) R.string.scan_no_wifi else R.string.scan_wifi)
+            view.network.isClickable = offline()
+        }
+    }
+
+    private fun type(): () -> Unit {
+        val view = ScreenTypeBinding.inflate(layoutInflater, root.screen, true)
+        heading(view.title)
+        view.back.setOnClickListener { goBack() }
+        fun check() {
+            val missing = PairingOffer.charactersMissing(typed)
+            view.connect.isEnabled = missing == 0
+            view.codeLayout.helperText = if (missing == 0) getString(R.string.type_ready)
+                else resources.getQuantityString(R.plurals.type_missing, missing, missing)
+        }
+        fun submit() { if (PairingOffer.charactersMissing(typed) == 0) connectTo(PairingOffer.normalize(typed)) }
+        view.code.setText(typed)
+        view.code.doAfterTextChanged { typed = it?.toString().orEmpty(); check() }
+        view.code.setOnEditorActionListener { _, _, _ -> submit(); true }
+        view.connect.setOnClickListener { submit() }
+        check()
+        view.code.requestFocus()
+        WindowInsetsControllerCompat(window, view.code).show(WindowInsetsCompat.Type.ime())
+        return {}
+    }
+
+    private fun connectTo(code: String) {
+        PairingOffer.expect(code)
+        connecting = true
+        connectingSince = SystemClock.elapsedRealtime()
+        codeExpired = false
+        update()
+    }
+
+    private fun connect(): () -> Unit {
+        val view = step(if (place == Place.ADD_MAC) 0 else 2, R.layout.art_connecting, R.string.connect_title, R.string.connect_body)
+        view.art.background = null
+        view.primary.isVisible = false
+        view.secondary.setText(R.string.cancel)
+        view.secondary.setOnClickListener { goBack() }
+        view.primary.setText(R.string.open_wifi)
+        view.primary.setOnClickListener { open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+        return {
+            val slow = SystemClock.elapsedRealtime() - connectingSince > 12_000
+            view.primary.isVisible = offline()
+            val text = when {
+                offline() -> getString(R.string.connect_no_wifi)
+                !slow -> null
+                else -> SmsSyncService.address?.let { getString(R.string.connect_slow, it) }
+            }
+            view.problem.isVisible = text != null
+            if (view.problem.text.toString() != text.orEmpty()) view.problem.text = text
+        }
+    }
+
+    private fun codes(): () -> Unit {
+        val setup = place != Place.CODES
+        val opened = SystemClock.elapsedRealtime()
+        val view = step(if (setup) 3 else 0, R.layout.art_codes, R.string.codes_title, R.string.codes_body)
+        row(view.rows, R.drawable.ic_laptop, R.string.codes_close, getString(R.string.codes_close_detail))
+        view.note.isVisible = setup
+        view.noteText.text = getString(R.string.connected_to, macName())
+        view.secondary.setText(if (setup) R.string.skip else R.string.cancel)
+        view.secondary.setOnClickListener {
+            if (setup) { prefs.edit().putBoolean(CODES_ANSWERED, true).apply(); update() } else goBack()
+        }
+        view.primary.setOnClickListener { if (bluetoothOn()) approve() else open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+        return {
+            view.primary.isEnabled = !codesPending
+            view.primary.text = when {
+                codesPending -> getString(R.string.codes_looking)
+                !bluetoothOn() -> getString(R.string.codes_bluetooth)
+                else -> getString(R.string.codes_approve, macName())
+            }
+            problem(view.problem, when {
+                // A Mac that just paired needs a moment to connect.
+                !SmsSyncService.isClientConnected && SystemClock.elapsedRealtime() - opened > 8_000 -> R.string.codes_mac_away
+                codesFailed && !codesPending -> R.string.codes_failed
+                else -> null
+            })
+        }
+    }
+
+    private fun names(): () -> Unit {
+        val view = step(4, R.layout.art_names, R.string.names_title, R.string.names_body)
+        view.primary.setText(R.string.names_allow)
+        view.primary.setOnClickListener { request(Manifest.permission.READ_CONTACTS) }
+        view.secondary.setText(R.string.not_now)
+        view.secondary.setOnClickListener { prefs.edit().putBoolean(NAMES_ANSWERED, true).apply(); update() }
+        return {}
+    }
+
+    // endregion
+    // region Every day
+
+    private class Status(@DrawableRes val icon: Int, val title: String, val body: String,
+        @StringRes val fix: Int? = null, val canPause: Boolean = false, val problem: Boolean = true, val action: () -> Unit = {})
+
+    private fun status(): Status {
+        val mac = macName()
+        val seen = lastSeen()
+        return when {
+            !hasAccess(Manifest.permission.READ_SMS) -> Status(R.drawable.ic_alert, getString(R.string.home_no_access),
+                getString(R.string.home_no_access_detail), if (needsSettings(Manifest.permission.READ_SMS)) R.string.open_settings
+                    else R.string.welcome_allow) { request(Manifest.permission.READ_SMS) }
+            !SmsSyncService.isRunning && SyncRestart.isWanted(this) -> Status(R.drawable.ic_alert, getString(R.string.home_stopped),
+                getString(R.string.home_stopped_detail), R.string.resume) { startSync() }
+            !SmsSyncService.isRunning -> Status(R.drawable.ic_pause, getString(R.string.home_paused),
+                getString(R.string.home_paused_detail), R.string.resume, problem = false) { startSync() }
+            offline() -> Status(R.drawable.ic_wifi_off, getString(R.string.home_no_wifi),
+                getString(R.string.home_no_wifi_detail), R.string.open_wifi, canPause = true) { open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+            SmsSyncService.state == SmsSyncService.State.STARTING -> Status(R.drawable.ic_wifi, getString(R.string.home_starting),
+                getString(R.string.home_starting_detail), canPause = true, problem = false)
+            SmsSyncService.state == SmsSyncService.State.RETRYING -> Status(R.drawable.ic_alert, getString(R.string.home_retrying),
+                getString(R.string.home_retrying_detail), canPause = true)
+            SmsSyncService.isCopying -> Status(R.drawable.ic_chat, getString(R.string.home_copying),
+                getString(R.string.home_copying_detail), canPause = true, problem = false)
+            SmsSyncService.isClientConnected -> Status(R.drawable.ic_check, getString(R.string.home_connected),
+                if (seen == null) getString(R.string.home_connected_detail, mac) else getString(R.string.home_connected_seen, mac, seen),
+                canPause = true, problem = false)
+            else -> Status(R.drawable.ic_laptop, getString(R.string.home_waiting),
+                if (seen == null) getString(R.string.home_waiting_detail) else getString(R.string.home_waiting_seen, mac, seen),
+                canPause = true, problem = false)
+        }
+    }
+
+    private fun home(): () -> Unit {
+        val view = ScreenHomeBinding.inflate(layoutInflater, root.screen, true)
+        heading(view.title)
+        view.settings.setOnClickListener { place = Place.SETTINGS; update() }
+        view.pause.setOnClickListener {
+            SyncRestart.setWanted(this, false)
+            stopService(Intent(this, SmsSyncService::class.java))
+        }
+        val codes = codesRow(view.rows)
+        val names = namesRow(view.rows)
+        val macs = row(view.rows, R.drawable.ic_laptop, R.string.settings_macs) { place = Place.SETTINGS; update() }
+        return {
+            val now = status()
+            view.icon.setImageResource(now.icon)
+            view.icon.imageTintList = ColorStateList.valueOf(color(if (now.problem) R.color.attention else R.color.accent))
+            view.icon.backgroundTintList = ColorStateList.valueOf(color(if (now.problem) R.color.attention_wash else R.color.accent_wash))
+            say(view.title, now.title)
+            say(view.body, now.body)
+            view.fix.isVisible = now.fix != null
+            now.fix?.let { view.fix.setText(it) }
+            view.fix.setOnClickListener { now.action() }
+            view.pause.isVisible = now.canPause
+            view.footnote.isVisible = SmsSyncService.isRunning
+            codes(); names()
+            detail(macs, work.pairings.value?.macs.orEmpty().joinToString { it.name ?: getString(R.string.unnamed_mac) })
+        }
+    }
+
+    private fun codesRow(parent: LinearLayout): () -> Unit {
+        val row = row(parent, R.drawable.ic_key, R.string.codes_row) { if (codesDelayed()) { codesFailed = false; place = Place.CODES; update() } }
+        return {
+            detail(row, getString(if (codesDelayed()) R.string.codes_late else R.string.codes_on_time))
+            value(row, if (codesDelayed()) R.string.fix else R.string.on, codesDelayed())
+        }
+    }
+
+    private fun namesRow(parent: LinearLayout): () -> Unit {
+        val row = row(parent, R.drawable.ic_person, R.string.names_row) { request(Manifest.permission.READ_CONTACTS) }
+        return {
+            val on = hasAccess(Manifest.permission.READ_CONTACTS)
+            detail(row, if (on) null else getString(R.string.names_off))
+            value(row, if (on) R.string.on else R.string.turn_on, true)
+        }
+    }
+
+    private fun settings(): () -> Unit {
+        val view = ScreenSettingsBinding.inflate(layoutInflater, root.screen, true)
+        heading(view.title); heading(view.macsHeading); heading(view.messagesHeading); heading(view.notificationsHeading)
+        view.back.setOnClickListener { goBack() }
+        val codes = codesRow(view.messages)
+        val names = namesRow(view.messages)
+        val country = row(view.messages, R.drawable.ic_globe, R.string.country_row) { chooseCountry() }
+        val alerts = row(view.notifications, R.drawable.ic_bell, R.string.alerts_row) { request(Manifest.permission.POST_NOTIFICATIONS) }
+        var listed: List<AuthManager.PairedMac>? = null
+        var connected: Boolean? = null
+        return {
+            codes(); names()
+            detail(country, prefs.getString("contact_number_region", null)?.let(::countryName) ?: getString(R.string.country_automatic))
+            value(alerts, if (notificationsOn()) R.string.on else R.string.turn_on, true)
+            val macs = work.pairings.value?.macs.orEmpty()
+            if (macs != listed || connected != SmsSyncService.isClientConnected) {
+                listed = macs
+                connected = SmsSyncService.isClientConnected
+                view.macs.removeAllViews()
+                for (mac in macs) {
+                    val name = mac.name ?: getString(R.string.unnamed_mac)
+                    val row = row(view.macs, R.drawable.ic_laptop, name, when {
+                        macs.size == 1 && connected == true -> getString(R.string.mac_connected)
+                        mac.seenAt != null -> getString(R.string.mac_seen, ago(mac.seenAt))
+                        else -> null
+                    })
+                    row.action.isVisible = true
+                    row.action.setText(R.string.remove)
+                    row.action.contentDescription = getString(R.string.remove_named, name)
+                    row.action.setOnClickListener { confirmRemoval(mac, name) }
+                }
+                row(view.macs, R.drawable.ic_scan, R.string.add_mac) { codeExpired = false; place = Place.ADD_MAC; update() }
+            }
+        }
+    }
+
+    private fun confirmRemoval(mac: AuthManager.PairedMac, name: String) {
+        AlertDialog.Builder(this).setTitle(getString(R.string.remove_title, name)).setMessage(R.string.remove_detail)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.remove) { _, _ -> work.revokeMac(mac.id) }.show()
+    }
+
+    private fun chooseCountry() {
+        val countries = Locale.getISOCountries().sortedBy(::countryName)
+        val choices = listOf(getString(R.string.country_automatic)) + countries.map(::countryName)
+        val current = prefs.getString("contact_number_region", null)
+        AlertDialog.Builder(this).setTitle(R.string.country_title)
+            .setSingleChoiceItems(choices.toTypedArray(), if (current == null) 0 else countries.indexOf(current) + 1) { dialog, index ->
+                val chosen = if (index == 0) null else countries[index - 1]
+                dialog.dismiss()
+                if (chosen != current) {
+                    prefs.edit().putString("contact_number_region", chosen).apply()
+                    // The country is fixed while sync runs, so restart it.
+                    if (SmsSyncService.isRunning) {
+                        stopService(Intent(this, SmsSyncService::class.java))
+                        ui.postDelayed({ if (!SmsSyncService.isRunning) startSync() }, 500)
+                    }
+                }
+                update()
+            }
+            .setNegativeButton(R.string.cancel, null).show()
+    }
+
+    // endregion
+    // region Actions
+
+    private fun startSync() {
+        if (!hasAccess(Manifest.permission.READ_SMS)) return
+        SyncRestart.setWanted(this, true)
+        SyncRestart.resume(this)
+    }
+
+    private fun approve() {
+        if (codesPending || Build.VERSION.SDK_INT < 37 || !CompanionAccess.canRequest(this)) return
+        codesPending = true
+        codesFailed = false
+        SmsSyncService.approvingCodes(true) // The connected Mac now makes itself findable.
+        update()
+        CompanionAccess.request(this, onDialog = { sender ->
+            if (isDestroyed) return@request
+            try { codeDialog.launch(IntentSenderRequest.Builder(sender).build()) }
+            catch (_: RuntimeException) { finishApproval(false) }
+        }, onDone = { allowed -> if (!isDestroyed) finishApproval(allowed) })
+    }
+
+    private fun finishApproval(allowed: Boolean) {
+        codesPending = false
+        codesFailed = !allowed
+        SmsSyncService.approvingCodes(false)
+        if (allowed) {
+            prefs.edit().putBoolean(CODES_ANSWERED, true).apply()
+            if (place == Place.CODES) place = Place.DEFAULT
+            toast(getString(R.string.codes_done))
+        }
+        work.refresh()
+        update()
+    }
+
+    private fun request(permission: String) {
+        if (permissionPending) return
+        if (hasAccess(permission) || needsSettings(permission) ||
+            permission == Manifest.permission.POST_NOTIFICATIONS && Build.VERSION.SDK_INT < 33) {
             openPermissionSettings(permission)
             return
         }
-        permissionRequestCode = requestCode
-        refreshPermissionsUi()
-        try {
-            ActivityCompat.requestPermissions(this, arrayOf(permission), requestCode)
-        } catch (_: RuntimeException) {
-            permissionRequestCode = 0
-            refreshPermissionsUi()
-            Toast.makeText(this, R.string.permission_request_failed, Toast.LENGTH_LONG).show()
-        }
+        permissionPending = true
+        askedPermission = permission
+        try { this.permission.launch(permission) }
+        catch (_: RuntimeException) { permissionPending = false; askedPermission = null; openPermissionSettings(permission) }
     }
 
     private fun openPermissionSettings(permission: String) {
-        val intent = if (permission == Manifest.permission.POST_NOTIFICATIONS) {
-            val channel = getSystemService(NotificationManager::class.java)
-                .getNotificationChannel(SmsSyncService.CHANNEL_ID)
-            if (channel?.importance == NotificationManager.IMPORTANCE_NONE) {
-                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                    .putExtra(Settings.EXTRA_CHANNEL_ID, SmsSyncService.CHANNEL_ID)
-            } else { Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName) }
-        } else { Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")) }
-        try { startActivity(intent) }
-        catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, R.string.settings_unavailable, Toast.LENGTH_LONG).show()
+        if (permission != Manifest.permission.POST_NOTIFICATIONS) {
+            open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        } else open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }
+
+    private fun open(intent: Intent) {
+        try { startActivity(intent) } catch (_: ActivityNotFoundException) { toast(getString(R.string.settings_unavailable)) }
+    }
+
+    // endregion
+    // region Facts
+
+    private fun hasAccess(permission: String) =
+        ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+
+    private fun refusals(permission: String) = prefs.getInt("permission_refused_$permission", 0)
+
+    /** Android stops showing its prompt after repeated refusals. One could just be a dismissed prompt. */
+    private fun needsSettings(permission: String) = !hasAccess(permission) && refusals(permission) >= 2 &&
+        !ActivityCompat.shouldShowRequestPermissionRationale(this, permission)
+
+    private fun notificationsOn() = NotificationManagerCompat.from(this).areNotificationsEnabled() &&
+        getSystemService(NotificationManager::class.java).getNotificationChannel(SyncRestart.CHANNEL_ID)?.importance !=
+        NotificationManager.IMPORTANCE_NONE
+
+    private fun offline() = SmsSyncService.isRunning && SmsSyncService.state == SmsSyncService.State.NO_WIFI
+    private fun codesDelayed() = work.pairings.value?.codesDelayed == true
+    private fun bluetoothOn() = runCatching { getSystemService(BluetoothManager::class.java).adapter.isEnabled }.getOrDefault(true)
+    private fun macName() = work.pairings.value?.macs?.firstOrNull()?.name ?: getString(R.string.your_mac)
+    private fun lastSeen() = prefs.getLong("last_data_request_at", 0).takeIf { it > 0 }?.let(::ago)
+    private fun countryName(code: String) = Locale.Builder().setRegion(code).build().displayCountry
+    private fun ago(at: Long) = if (System.currentTimeMillis() - at < 60_000) getString(R.string.just_now)
+        else android.text.format.DateUtils.getRelativeTimeSpanString(at, System.currentTimeMillis(),
+            android.text.format.DateUtils.MINUTE_IN_MILLIS).toString()
+
+    // endregion
+    // region Views
+
+    private fun row(parent: LinearLayout, @DrawableRes icon: Int, @StringRes title: Int, detail: String? = null, click: (() -> Unit)? = null) =
+        row(parent, icon, getString(title), detail, click)
+
+    private fun row(parent: LinearLayout, @DrawableRes icon: Int, title: String, detail: String? = null, click: (() -> Unit)? = null) =
+        RowItemBinding.inflate(LayoutInflater.from(this), parent, true).also { row ->
+            row.icon.setImageResource(icon)
+            row.title.text = title
+            detail(row, detail)
+            row.value.isVisible = false
+            row.chevron.isVisible = click != null
+            if (click != null) {
+                val attribute = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackground, attribute, true)
+                row.root.setBackgroundResource(attribute.resourceId)
+                row.root.setOnClickListener { click() }
+            } else ViewCompat.setScreenReaderFocusable(row.root, true)
         }
+
+    private fun detail(row: RowItemBinding, text: String?) { row.detail.isVisible = text != null; row.detail.text = text }
+
+    private fun value(row: RowItemBinding, @StringRes text: Int, opens: Boolean) {
+        row.value.isVisible = true
+        row.value.setText(text)
+        row.chevron.isVisible = opens
+        row.root.isClickable = opens
     }
 
-    private fun refreshStatusUi() {
-        refreshPermissionsUi()
-        val allowed = ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED
-        findViewById<Button>(R.id.btn_sync).apply {
-            setText(if (SmsSyncService.isRunning) R.string.pause_sync else R.string.start_sync)
-            isEnabled = allowed && !startPending && !revoking && (SmsSyncService.isRunning || !pairingInProgress)
-        }
-        findViewById<Button>(R.id.btn_pair_pin).isEnabled = allowed && SmsSyncService.isReadyForPairing && !revoking && !pairingInProgress
-        findViewById<Button>(R.id.btn_revoke_devices).isEnabled = !revoking && !pairingInProgress
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_SMS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            work.hidePairingCode()
-            cardPin.visibility = android.view.View.GONE
-            tvPin.text = ""
-            permissionActions.visibility = android.view.View.VISIBLE
-            tvConnectionState.setText(R.string.permission_missing)
-            tvServerStatus.text = getString(R.string.status_server_stopped)
-            setStatusDot(ContextCompat.getColor(this, R.color.status_red))
-            return
-        }
+    /** Live regions speak only when the text really changes. */
+    private fun say(view: TextView, text: String) { if (view.text.toString() != text) view.text = text }
 
-        permissionActions.visibility = android.view.View.GONE
-        if (!SmsSyncService.isReadyForPairing) {
-            work.hidePairingCode()
-            cardPin.visibility = android.view.View.GONE
-            tvPin.text = ""
-        }
-
-        val connected = SmsSyncService.isClientConnected
-
-        tvConnectionState.setText(when {
-            !SmsSyncService.isRunning -> R.string.sync_paused
-            connected -> R.string.sync_connected
-            else -> R.string.sync_enabled
-        })
-        setStatusDot(
-            when {
-                connected -> ContextCompat.getColor(this, R.color.status_green) // authenticated live connection
-                else -> ContextCompat.getColor(this, R.color.status_gray)      // gray
-            }
-        )
-
-        tvServerStatus.text = SmsSyncService.serverStatus
-        updateLastSyncLabel()
+    private fun problem(view: TextView, @StringRes text: Int?) {
+        view.isVisible = text != null
+        if (text != null) say(view, getString(text))
     }
 
-    private fun refreshCounts() { work.refreshCounts() }
+    private fun heading(view: View) = ViewCompat.setAccessibilityHeading(view, true)
+    private fun color(id: Int) = ContextCompat.getColor(this, id)
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
 
-    private fun updateLastSyncLabel() {
-        val lastRequest = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            .getLong("last_data_request_at", 0L)
-        tvLastSync.text = when {
-            lastRequest <= 0L -> getString(R.string.last_request_never)
-            else -> {
-                val date = Date(lastRequest)
-                getString(R.string.last_request_at,
-                    android.text.format.DateFormat.getDateFormat(this).format(date),
-                    android.text.format.DateFormat.getTimeFormat(this).format(date))
-            }
-        }
-    }
-
-    private fun formatCount(count: Int): String = java.text.NumberFormat.getIntegerInstance().format(count)
-
-    private fun setStatusDot(color: Int) {
-        statusDot.background.setTint(color)
-    }
-
-    private fun startSyncService() {
-        startPending = true
-        SyncRestart.setWanted(this, true)
-        refreshStatusUi()
-        try {
-            startForegroundService(Intent(this, SmsSyncService::class.java).setAction(SmsSyncService.ACTION_START))
-            // The service broadcasts its actual state; never infer success from this call.
-            uiHandler.postDelayed({ startPending = false; refreshStatusUi() }, 5_000)
-        } catch (error: RuntimeException) {
-            startPending = false
-            refreshStatusUi()
-            Toast.makeText(this, R.string.sync_start_failed, Toast.LENGTH_LONG).show()
-        }
-    }
-
-    private fun updateContactRegion() {
-        val country = getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString("contact_number_region", null)
-        findViewById<Button>(R.id.btn_contact_region).text = if (country == null) {
-            getString(R.string.contact_region_not_set)
-        } else {
-            getString(R.string.contact_region_selected, Locale.Builder().setRegion(country).build().displayCountry)
-        }
-    }
-
-    private fun chooseContactRegion() {
-        val countries = Locale.getISOCountries().sortedBy { Locale.Builder().setRegion(it).build().displayCountry }
-        val choices = listOf(getString(R.string.contact_region_none)) + countries.map { Locale.Builder().setRegion(it).build().displayCountry }
-        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-        val current = prefs.getString("contact_number_region", null)
-        val selected = if (current == null) 0 else countries.indexOf(current) + 1
-        androidx.appcompat.app.AlertDialog.Builder(this)
-            .setTitle(R.string.contact_region_title)
-            .setSingleChoiceItems(choices.toTypedArray(), selected) { dialog, index ->
-                prefs.edit().putString("contact_number_region", if (index == 0) null else countries[index - 1]).apply()
-                updateContactRegion()
-                dialog.dismiss()
-                Toast.makeText(this, R.string.contact_region_saved, Toast.LENGTH_LONG).show()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
-    }
-
-    private fun renderCodeAccess(delayed: Boolean) {
-        findViewById<android.view.View>(R.id.card_codes).visibility =
-            if (delayed) android.view.View.VISIBLE else android.view.View.GONE
-        val available = CompanionAccess.canRequest(this)
-        findViewById<TextView>(R.id.tv_codes_help).setText(if (available) R.string.codes_help else R.string.codes_unavailable)
-        findViewById<Button>(R.id.btn_allow_codes).apply {
-            visibility = if (available) android.view.View.VISIBLE else android.view.View.GONE
-            isEnabled = !codeRequestPending
-        }
-    }
-
-    private fun requestCodeAccess() {
-        if (codeRequestPending || Build.VERSION.SDK_INT < 37 || !CompanionAccess.canRequest(this)) return
-        codeRequestPending = true
-        findViewById<Button>(R.id.btn_allow_codes).isEnabled = false
-        CompanionAccess.request(this, onDialog = { sender ->
-            if (isDestroyed) return@request
-            try { codeAccessDialog.launch(androidx.activity.result.IntentSenderRequest.Builder(sender).build()) }
-            catch (_: RuntimeException) { finishCodeRequest() }
-        }, onDone = { allowed ->
-            if (isDestroyed) return@request
-            finishCodeRequest()
-            if (allowed) SmsSyncService.announceChange()
-            Toast.makeText(this, if (allowed) R.string.codes_allowed else R.string.codes_not_allowed, Toast.LENGTH_LONG).show()
-        })
-    }
-
-    private fun finishCodeRequest() {
-        codeRequestPending = false
-        findViewById<Button>(R.id.btn_allow_codes).isEnabled = true
-        refreshCounts()
-    }
-
-    private fun showPairingPin() {
-        if (SmsSyncService.isReadyForPairing && !revoking) work.showPairingCode()
-    }
-
-    private fun regeneratePairingCode() {
-        if (SmsSyncService.isReadyForPairing && !revoking) work.showPairingCode(regenerate = true)
-    }
-
-    private fun renderPairingCode(state: ActivityWorkModel.SecurityState) {
-        val ready = SmsSyncService.isReadyForPairing && hasAccess(Manifest.permission.READ_SMS) && !state.revoking
-        val seconds = (state.remainingMillis() + 999) / 1_000
-        val active = state.code != null && seconds > 0
-        val visible = ready && (state.code != null || state.codeNotice != null)
-        cardPin.visibility = if (visible) android.view.View.VISIBLE else android.view.View.GONE
-        findViewById<android.widget.ImageView>(R.id.pairing_qr).apply {
-            setImageBitmap(if (ready && active) state.qr else null)
-            visibility = if (ready && active && state.qr != null) android.view.View.VISIBLE else android.view.View.GONE
-        }
-        tvPin.text = if (ready && active) state.code else ""
-        tvPin.visibility = if (ready && active) android.view.View.VISIBLE else android.view.View.GONE
-        findViewById<TextView>(R.id.tv_pin_expiry).apply {
-            text = if (active) getString(R.string.pairing_expires, seconds / 60, seconds % 60)
-                else if (state.codeNotice != null) getString(state.codeNotice) else getString(R.string.pairing_expired)
-        }
-        tvPinHint.setText(if (active) R.string.pairing_code_hint else R.string.pairing_expired_hint)
-        findViewById<Button>(R.id.btn_regenerate_code).isEnabled = ready && !state.busy
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode !in setOf(SMS_PERMISSION_CODE, CONTACTS_PERMISSION_CODE, NOTIFICATIONS_PERMISSION_CODE)) return
-        permissionRequestCode = 0
-        // Empty results mean interruption, not a permanent denial.
-        if (permissions.isNotEmpty() && grantResults.isNotEmpty()) {
-            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                .putBoolean("permission_answered_${permissions[0]}", true).apply()
-        }
-        refreshStatusUi()
-        refreshCounts()
-        // Granting SMS never starts sync or triggers an optional permission prompt.
-    }
+    // endregion
 }

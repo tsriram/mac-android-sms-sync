@@ -17,6 +17,8 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    buildFeatures { viewBinding = true }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -41,6 +43,9 @@ kotlin {
 
 dependencies {
     implementation("com.google.zxing:core:3.5.4")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
     implementation("com.googlecode.libphonenumber:libphonenumber:9.0.40")
     androidTestImplementation("androidx.test:runner:1.5.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_gravity="center" android:background="@drawable/bg_white" android:orientation="vertical" android:paddingHorizontal="26dp" android:paddingVertical="16dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/art_code_label" android:textColor="@color/text_secondary" android:textSize="13dp" tools:ignore="SpUsage" />
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:letterSpacing="0.12" android:text="@string/art_code" android:textColor="@color/accent" android:textSize="28dp" android:textStyle="bold" tools:ignore="SpUsage" />
+</LinearLayout>

@@ -15,7 +15,7 @@ import androidx.core.content.PermissionChecker
 /** Remembers whether the user wants sync on, so an update, reboot, or process death does not end it. */
 object SyncRestart {
     private const val WANTED = "sync_wanted"
-    private const val CHANNEL_ID = "smsync_attention_channel"
+    internal const val CHANNEL_ID = "smsync_attention_channel"
     private const val NOTIFICATION_ID = 2
 
     private fun prefs(context: Context) = context.getSharedPreferences("smsync_prefs", Context.MODE_PRIVATE)

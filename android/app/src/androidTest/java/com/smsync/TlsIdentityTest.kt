@@ -49,9 +49,11 @@ class TlsIdentityTest {
         }
         server.startServer()
         try {
-            val pin = auth.generatePin()
+            val code = "K7QF2M9XR4TB8WNC"
+            PairingOffer.expect(code)
             val token = socket(tls12 = true).use {
-                val body = "pin=$pin"
+                val nonce = "1".repeat(64)
+                val body = "nonce=$nonce&proof=" + PairingOffer.sign(code, "mac", fingerprint, nonce)
                 it.getOutputStream().write(("POST /api/pair HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: ${body.length}\r\n\r\n$body").toByteArray())
                 val (headers, response) = response(it)
                 assertTrue(headers.startsWith("HTTP/1.1 200"))

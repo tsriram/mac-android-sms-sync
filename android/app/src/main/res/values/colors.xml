@@ -1,20 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#2196F3</color>
-    <color name="ic_launcher_foreground">#FFFFFF</color>
-
-    <color name="brand_blue">#1565C0</color>
-    <color name="brand_blue_light">#1565C0</color>
-    <color name="status_green">#2E7D32</color>
-    <color name="status_amber">#8A5700</color>
-    <color name="status_red">#C62828</color>
-    <color name="status_gray">#616161</color>
-    <color name="card_bg">#FFFFFF</color>
-    <color name="page_bg">#F5F6FA</color>
-    <color name="text_primary">#212121</color>
-    <color name="text_secondary">#5F6368</color>
-    <color name="divider">#E0E0E0</color>
+    <!-- The same palette as ReaderTheme in the Mac app. -->
+    <color name="brand">#17573F</color>
     <color name="on_brand">#FFFFFF</color>
-    <color name="header_start">#0D47A1</color>
-    <color name="header_end">#1565C0</color>
+    <color name="accent">#176B57</color>
+    <color name="accent_wash">#E3EFE7</color>
+    <color name="page_bg">#F7F9F7</color>
+    <color name="card_bg">#FFFFFF</color>
+    <color name="text_primary">#1E2925</color>
+    <color name="text_secondary">#56635D</color>
+    <color name="divider">#D9E0DB</color>
+    <color name="attention">#8A4B00</color>
+    <color name="attention_wash">#FCEFD9</color>
+    <!-- The scanner is dark in both themes, like a camera. -->
+    <color name="scan_bg">#151B19</color>
+    <color name="scan_card">#26302C</color>
+    <color name="scan_text">#FFFFFF</color>
+    <color name="scan_text_secondary">#C6D2CC</color>
+    <color name="scan_accent">#9BDCC8</color>
+    <color name="ic_launcher_background">#17573F</color>
 </resources>

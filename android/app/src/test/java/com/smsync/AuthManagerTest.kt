@@ -3,8 +3,6 @@ package com.smsync
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.IOException
-import java.util.concurrent.Callable
-import java.util.concurrent.Executors
 
 class AuthManagerTest {
     @Test fun legacyPlaintextEraCredentialsAreRejected() {
@@ -14,30 +12,26 @@ class AuthManagerTest {
             .joinToString("") { "%02x".format(it) }
         prefs.edit().putStringSet("paired_token_hashes_v1", mutableSetOf(hash)).commit()
         assertFalse(AuthManager(prefs).isAuthorized("Bearer $token"))
-        prefs.edit().putString("current_pin", "123456").putLong("pin_expiry", Long.MAX_VALUE).commit()
-        assertNull(AuthManager(prefs).pair("123456"))
     }
 
     @Test fun revocationPersistsAndCannotAuthorizeLiveDelivery() {
         val prefs = MemoryPreferences()
         val auth = AuthManager(prefs)
-        val first = auth.pair(auth.generatePin())!!
-        val second = auth.pair(auth.generatePin())!!
+        val first = auth.issue()
+        val second = auth.issue()
         auth.revoke("Bearer $first")
         val restored = AuthManager(prefs)
         assertFalse(restored.withAuthorization("Bearer $first") { fail("Revoked event delivered") })
         assertTrue(restored.isAuthorized("Bearer $second"))
-        val unusedPin = auth.generatePin()
         auth.revokeAll()
         assertFalse(restored.isAuthorized("Bearer $second"))
-        assertNull(restored.pair(unusedPin))
     }
 
     @Test fun macsAreListedAndRemovedOneAtATime() {
         val prefs = MemoryPreferences()
         val auth = AuthManager(prefs)
-        val desk = auth.pair(auth.generatePin(), "  Desk\u0000 Mac ")!!
-        val other = auth.pair(auth.generatePin())!!
+        val desk = auth.issue("  Desk\u0000 Mac ")
+        val other = auth.issue()
         auth.noteSeen("Bearer $desk")
         val macs = AuthManager(prefs).pairedMacs()
         assertEquals(listOf("Desk Mac", null), macs.map { it.name })
@@ -57,16 +51,12 @@ class AuthManagerTest {
         assertNull(ContactNumberAliases.conversationKey("6502530000", null))
     }
 
-    @Test fun pairingPersistsOnlyTokenHashAndConsumesPin() {
+    @Test fun onlyATokenHashIsSaved() {
         val prefs = MemoryPreferences()
-        val auth = AuthManager(prefs)
-        val pin = auth.generatePin()
-        val token = auth.pair(pin)!!
+        val token = AuthManager(prefs).issue()
         assertTrue(token.matches(Regex("[0-9a-f]{64}")))
         assertTrue(AuthManager(prefs).isAuthorized("Bearer $token"))
         assertFalse(prefs.all.toString().contains(token))
-        assertNull(auth.getActivePin())
-        assertNull(auth.pair(pin))
     }
 
     @Test fun missingMalformedAndLegacyCredentialsAreRejected() {
@@ -76,39 +66,9 @@ class AuthManagerTest {
         }
     }
 
-    @Test fun expiredPinIsRejected() {
-        val prefs = MemoryPreferences()
-        val auth = AuthManager(prefs)
-        val pin = auth.generatePin()
-        prefs.edit().putLong("pin_expiry", 0).commit()
-        assertNull(auth.pair(pin))
-    }
-
-    @Test fun fiveFailedAttemptsRequireNewPinFromPhone() {
-        val prefs = MemoryPreferences()
-        val auth = AuthManager(prefs)
-        val pin = auth.generatePin()
-        repeat(5) { assertNull(AuthManager(prefs).pair("invalid")) }
-        assertNull(auth.pair(pin))
-        val replacement = auth.generatePin()
-        assertNotNull(auth.pair(replacement))
-    }
-
-    @Test fun concurrentPairingCanConsumePinOnlyOnce() {
-        val prefs = MemoryPreferences()
-        val pin = AuthManager(prefs).generatePin()
-        val executor = Executors.newFixedThreadPool(4)
-        try {
-            val results = executor.invokeAll((1..8).map { Callable { AuthManager(prefs).pair(pin) } })
-            assertEquals(1, results.count { it.get() != null })
-        } finally { executor.shutdownNow() }
-    }
-
     @Test(expected = IOException::class) fun failedCredentialPersistenceDoesNotReturnToken() {
         val prefs = MemoryPreferences()
-        val auth = AuthManager(prefs)
-        val pin = auth.generatePin()
         prefs.failWrites = true
-        auth.pair(pin)
+        AuthManager(prefs).issue()
     }
 }

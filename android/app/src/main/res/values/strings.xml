@@ -1,110 +1,149 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SMSync</string>
-    <string name="permission_granted">SMS permission granted</string>
-    <string name="permission_missing">SMS permission required</string>
-    <string name="grant_sms_permission">Allow SMS access</string>
-    <string name="sms_permission_disclosure">SMSync reads your SMS messages, including verification codes, and transfers them over an encrypted local connection to Macs you pair. Sync can continue while this app is in the background. Copies stay on your Mac until you delete them there. Your usual messaging app still sends and receives messages.</string>
-    <string name="background_sync_note">Tap Start sync to make this phone available to your Mac over Wi-Fi. Pause anytime here or in the notification. Sync resumes by itself after your phone restarts or SMSync updates. If you force stop SMSync, open it again to resume.</string>
-    <string name="start_sync">Start sync</string>
-    <string name="pause_sync">Pause sync</string>
-    <string name="show_pairing_pin">Show Pairing Code</string>
-    <string name="status_server_stopped">Server: Stopped</string>
-    <string name="status_waiting_connection">Server: Waiting for connection</string>
-    <string name="status_client_connected">Server: Client connected</string>
-    <string name="status_synced">Server: Synced</string>
-    <string name="status_failed">Server: Failed to start</string>
-    <string name="contact_region_not_set">Country for local numbers: Automatic</string>
-    <string name="contact_region_selected">Country for local numbers: %1$s</string>
-    <string name="contact_region_help">Used for numbers without a country code, to match contact names and keep each person in one conversation. Automatic uses your SIM’s country. For contacts from other countries, save the full international number.</string>
-    <string name="contact_region_title">Country for local numbers</string>
-    <string name="contact_region_none">Automatic — use my SIM’s country</string>
-    <string name="contact_region_saved">Country saved. Pause and start sync, then choose Sync Now on your Mac.</string>
-    <string name="setup_subtitle">Read your Android SMS on your Mac</string>
-    <string name="setup_sms_step">1. Allow SMS access</string>
-    <string name="setup_start_step">2. Start sync on this phone</string>
-    <string name="setup_pair_step">3. Pair from your Mac</string>
-    <string name="setup_starting_step">Starting sync…</string>
-    <string name="setup_connected_step">Your Mac is connected</string>
-    <string name="setup_scope">Read SMS and verification codes on your Mac over an encrypted local connection. SMSync does not send messages or sync MMS messages (including attachments) or RCS. Your usual messaging app keeps working.</string>
-    <string name="setup_sms_help">Allow SMS access below to read your phone’s SMS on your Mac.</string>
-    <string name="setup_start_help">Connect this phone and your Mac to the same Wi-Fi, then tap Start sync. Contact names and status notifications are optional; you can set them up below or continue without them.</string>
-    <string name="setup_pair_help">Open SMSync from the message icon in your Mac’s menu bar and choose this phone. Tap Show Pairing Code here, then enter the complete code on your Mac. If the phone is missing, use Connect manually with the address shown below.</string>
-    <string name="setup_starting_help">Waiting for sync to start. The connection status below will show any Wi-Fi or startup problem.</string>
-    <string name="setup_connected_help">Your Mac verifies and saves your history in the background. Check its progress there. Previously saved messages remain readable on your Mac while offline. You can pause sync at any time.</string>
-    <string name="optional_access_show">Optional: contact names and notifications</string>
-    <string name="optional_access_hide">Hide optional permissions</string>
-    <string name="contacts_access_help">Contact names — optional. Allow access to match names to SMS numbers on your Mac. Without access, new names are unavailable; previously saved names stay on the Mac until refreshed or deleted there.</string>
-    <string name="contacts_access_allowed">Contact names are enabled. Use Sync Now on your Mac to refresh names after a change. You can manage access in Android settings.</string>
-    <string name="notifications_access_help">Status notification — optional. Show when sync is running and pause it from the notification. Sync can run without this permission; you can still pause it here.</string>
-    <string name="notifications_access_allowed">Status notifications are enabled. The sync notification includes a Pause action.</string>
-    <string name="allow_contacts">Allow contact names</string>
-    <string name="allow_notifications">Allow status notifications</string>
-    <string name="sms_denied_retry">SMS access is off. It is needed to read your messages. You can try again when ready; sync has not started.</string>
-    <string name="sms_denied_settings">SMS access is off and Android may no longer show the permission prompt. Open app settings, choose Permissions, then allow SMS. Return here and tap Start sync. If SMS cannot be enabled, your installer or device policy may restrict access.</string>
-    <string name="optional_denied_settings">Access is off. You can enable it in Android settings or continue without it.</string>
-    <string name="open_sms_settings">Open SMS permission settings</string>
-    <string name="open_contacts_settings">Manage Contacts access</string>
-    <string name="open_notification_settings">Open notification settings</string>
-    <string name="settings_unavailable">Could not open settings. Open Android Settings, then Apps, SMSync.</string>
-    <string name="permission_request_failed">Could not open the permission prompt. Try again or manage SMSync permissions in Android Settings.</string>
-    <string name="setup_network_step">2. Waiting for a local connection</string>
-    <string name="setup_network_help">Connect this phone and your Mac to the same Wi-Fi. Pairing becomes available when secure sync is ready. Check the connection status below if it is taking longer than expected.</string>
-    <string name="pairing_checking">Checking code…</string>
-    <string name="pairing_expires">Expires in %1$d:%2$02d</string>
-    <string name="pairing_expired">Code expired</string>
-    <string name="pairing_new_code">Generate New Code</string>
-    <string name="pairing_replace_title">Replace this pairing code?</string>
-    <string name="pairing_replace_message">The current code will stop working. Enter the new complete code on your Mac. Existing paired Macs keep their access.</string>
-    <string name="pairing_code_hint">On your Mac, choose Scan QR Code and hold this screen in front of the camera. You can also enter the complete code. Keep this code private.</string>
-    <string name="pairing_expired_hint">Generate a new code to continue. Existing paired Macs keep their access.</string>
-    <string name="pairing_qr_description">Pairing QR code. On your Mac, choose Scan QR Code and hold this screen in front of the camera. The selectable code below is an alternative.</string>
-    <string name="pairing_heading">Pairing code — scan on Mac</string>
-    <string name="stats_heading">Saved on this phone</string>
-    <string name="status_initial">Sync status</string>
-    <string name="messages_label">Messages</string>
-    <string name="numbers_label">Contact phone numbers</string>
-    <string name="last_request_label">Last Mac data request</string>
-    <string name="last_request_never">Never</string>
-    <string name="count_unknown">Unavailable</string>
-    <string name="remove_paired_macs">Remove All Paired Macs</string>
-    <string name="access_expanded">Expanded</string>
-    <string name="access_collapsed">Collapsed</string>
-    <string name="revoke_macs_title">Remove all paired Macs?</string>
-    <string name="revoke_macs_message">All Macs will lose access immediately. Pair again to resume syncing. This does not delete messages already stored on a Mac.</string>
-    <string name="revoke_macs_confirm">Remove all</string>
-    <string name="sync_paused">Sync paused</string>
-    <string name="sync_connected">Connected to Mac</string>
-    <string name="sync_enabled">Sync enabled</string>
-    <string name="sync_start_failed">Could not start sync. Keep SMSync open and try again.</string>
-    <!-- %1$s is the local date; %2$s follows the system 12/24-hour preference. -->
-    <string name="last_request_at">%1$s, %2$s</string>
-    <string name="pairing_create_failed">Could not create a secure pairing code. Try again.</string>
-    <string name="pairing_check_failed">Could not check this code. Show a new code to try again.</string>
-    <string name="pairing_expired_notice">This code has expired. Generate a new code to continue.</string>
-    <string name="pairing_inactive_notice">This code is no longer active. It may have been used, replaced, or disabled. Check your Mac, or generate a new code.</string>
-    <string name="revoke_macs_success">All Macs removed. Start sync and pair again when ready.</string>
-    <string name="revoke_macs_failed">Could not remove paired Macs. Try again.</string>
-    <string name="codes_heading">Verification codes are delayed</string>
-    <string name="codes_help">Android hides many texts with codes from SMSync for three hours. To get them on your Mac right away:\n\n1. Turn on Bluetooth on this phone and your Mac, and keep them close together.\n2. In SMSync on your Mac, choose Allow Codes. It appears once that Mac is paired and connected to this phone, and stays in Settings on the Mac.\n3. Tap Find My Mac below, then tap Allow.</string>
-    <string name="codes_unavailable">Android hides many texts with codes from SMSync for three hours. This phone doesn’t support the Bluetooth step needed to lift the delay, so those texts reach your Mac late.</string>
-    <string name="codes_allow">Find My Mac</string>
-    <string name="codes_allowed">Codes will now reach your Mac right away.</string>
-    <string name="codes_not_allowed">Codes are still delayed. On your Mac, choose Allow Codes, check Bluetooth on both devices, then try again.</string>
-    <string name="stopped_channel">Sync stopped</string>
+
+    <!-- Shared -->
+    <string name="back">Back</string>
+    <string name="cancel">Cancel</string>
+    <string name="skip">Skip for now</string>
+    <string name="not_now">Not now</string>
+    <string name="try_again">Try again</string>
+    <string name="open_settings">Open settings</string>
+    <string name="open_wifi">Open Wi-Fi settings</string>
+    <string name="pause">Pause</string>
+    <string name="resume">Resume</string>
+    <string name="on">On</string>
+    <string name="turn_on">Turn on</string>
+    <string name="fix">Fix</string>
+    <string name="remove">Remove</string>
+    <string name="your_mac">your Mac</string>
+    <string name="unnamed_mac">Unnamed Mac</string>
+    <string name="just_now">just now</string>
+    <string name="settings_unavailable">Couldn’t open that screen. Look for it in Android’s Settings.</string>
+    <string name="step_of">Step %1$d of %2$d</string>
+    <string name="connected_to">Connected to %1$s</string>
+
+    <!-- 1. Welcome -->
+    <string name="welcome_title">Your texts, on your Mac</string>
+    <string name="welcome_body">New messages and login codes appear on your Mac seconds after they reach this phone.</string>
+    <string name="welcome_private">Straight to your Mac</string>
+    <string name="welcome_private_detail">Encrypted over your Wi-Fi. No account, no cloud.</string>
+    <string name="welcome_reads">What it reads</string>
+    <string name="welcome_reads_detail">All your SMS, including codes, even while the app is closed. Only Macs you connect get a copy.</string>
+    <string name="welcome_no_sending">It can’t send texts</string>
+    <string name="welcome_no_sending_detail">Android’s question mentions sending, but SMSync only reads. Keep using your usual messaging app.</string>
+    <string name="welcome_allow">Allow access to texts</string>
+    <string name="welcome_scope">SMS only. Picture messages and RCS chats aren’t included.</string>
+    <string name="welcome_denied">SMSync can’t show your texts on your Mac without this. Nothing has been read.</string>
+    <string name="welcome_blocked">Android won’t ask again. In settings, tap Permissions, then SMS, then Allow. If you can’t turn it on, your phone may restrict apps installed outside Google Play.</string>
+
+    <!-- 2. Connect -->
+    <string name="scan_title">Scan the code on your Mac</string>
+    <string name="scan_body">Open SMSync on your Mac. The code is on its first screen.</string>
+    <string name="scan_camera">Camera view</string>
+    <string name="scan_camera_needed">The camera is used only to read the code on your Mac.</string>
+    <string name="scan_camera_failed">The camera isn’t available. You can type the code instead.</string>
+    <string name="scan_allow_camera">Allow camera</string>
+    <string name="scan_wifi">Your phone and Mac need to be on the same Wi-Fi.</string>
+    <string name="scan_no_wifi">This phone isn’t on Wi-Fi. Tap to connect.</string>
+    <string name="scan_type_instead">Can’t scan? Type the code</string>
+    <string name="type_title">Type the code</string>
+    <string name="type_body">It’s under the square code on your Mac. Capitals and spaces don’t matter.</string>
+    <string name="type_label">Code from your Mac</string>
+    <string name="type_connect">Connect</string>
+    <string name="type_ready">Ready to connect</string>
+    <plurals name="type_missing">
+        <item quantity="one">%d character to go</item>
+        <item quantity="other">%d characters to go</item>
+    </plurals>
+    <string name="connect_title">Connecting to your Mac…</string>
+    <string name="connect_body">Keep SMSync open on both. This usually takes a few seconds.</string>
+    <string name="connect_no_wifi">This phone isn’t on Wi-Fi. Connect it to the same Wi-Fi as your Mac.</string>
+    <!-- %1$s is this phone's network address. -->
+    <string name="connect_slow">Still looking. Check that your Mac still shows the code and both are on the same Wi-Fi, not a guest network. If it doesn’t connect, choose “Having trouble?” on your Mac and enter %1$s</string>
+    <string name="connect_expired">Your Mac didn’t answer in time. Scan its code again.</string>
+
+    <!-- 3. Login codes, Android 17 and later -->
+    <string name="codes_title">Get login codes right away</string>
+    <string name="codes_body">Android holds back texts with codes for three hours unless you approve your Mac. You only do this once.</string>
+    <string name="codes_close">Keep your Mac close</string>
+    <string name="codes_close_detail">Bluetooth finds it this once. Texts never travel over Bluetooth.</string>
+    <string name="codes_approve">Approve %1$s</string>
+    <string name="codes_bluetooth">Turn on Bluetooth</string>
+    <string name="codes_looking">Looking for your Mac…</string>
+    <string name="codes_mac_away">Your Mac isn’t connected right now. Open SMSync on it first.</string>
+    <string name="codes_failed">Your Mac wasn’t approved. Check that Bluetooth is on for both, and that SMSync may use Bluetooth on your Mac. Then try again.</string>
+    <string name="codes_done">Done. Codes now reach your Mac right away.</string>
+    <string name="codes_row">Login codes</string>
+    <string name="codes_on_time">Arrive right away</string>
+    <string name="codes_late">Arrive up to three hours late</string>
+    <string name="art_code_label">Login code</string>
+    <string name="art_code" translatable="false">482913</string>
+
+    <!-- 4. Names -->
+    <string name="names_title">Show names, not numbers?</string>
+    <string name="names_body">Allow contacts so your Mac can show who a text is from. Names go only to your Mac.</string>
+    <string name="names_allow">Allow contacts</string>
+    <string name="names_row">Contact names</string>
+    <string name="names_off">Your Mac shows numbers</string>
+    <string name="art_number" translatable="false">+1 (415) 555-0184</string>
+    <string name="art_name" translatable="false">Maya Chen</string>
+
+    <!-- Home -->
+    <string name="home_connected">Your Mac is connected</string>
+    <string name="home_connected_detail">New texts reach %1$s by themselves.</string>
+    <!-- %2$s is a time such as "2 minutes ago". -->
+    <string name="home_connected_seen">%1$s last got an update %2$s.</string>
+    <string name="home_copying">Copying your messages</string>
+    <string name="home_copying_detail">This can take a few minutes the first time. You can already read your newest texts on your Mac.</string>
+    <string name="home_waiting">Waiting for your Mac</string>
+    <string name="home_waiting_detail">It connects by itself when it’s awake and on this Wi-Fi.</string>
+    <string name="home_waiting_seen">%1$s last got an update %2$s. It catches up by itself when it’s awake and on this Wi-Fi.</string>
+    <string name="home_starting">Getting ready…</string>
+    <string name="home_starting_detail">This takes a moment.</string>
+    <string name="home_paused">Paused</string>
+    <string name="home_paused_detail">Your Mac won’t get new texts until you resume. It then catches up on what it missed.</string>
+    <string name="home_stopped">Your Mac isn’t getting new texts</string>
+    <string name="home_stopped_detail">Android stopped SMSync in the background.</string>
+    <string name="home_no_wifi">Your Mac isn’t getting new texts</string>
+    <string name="home_no_wifi_detail">This phone isn’t on Wi-Fi. Once it’s back on, everything catches up by itself.</string>
+    <string name="home_no_access">SMSync can’t read your texts</string>
+    <string name="home_no_access_detail">Access was turned off, so your Mac isn’t getting new ones.</string>
+    <string name="home_retrying">Something went wrong</string>
+    <string name="home_retrying_detail">SMSync couldn’t start, and is trying again by itself. If this stays, restart your phone.</string>
+    <string name="home_background">You can close this app. It keeps working in the background.</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_macs">Macs</string>
+    <string name="settings_messages">Messages</string>
+    <string name="settings_notifications">Notifications</string>
+    <string name="settings_about">If you force stop SMSync in Android’s settings, open it once to start it again.</string>
+    <string name="add_mac">Connect another Mac</string>
+    <string name="mac_added">Your Mac is connected.</string>
+    <string name="mac_connected">Connected now</string>
+    <string name="mac_seen">Last here %1$s</string>
+    <string name="mac_removed">Mac removed.</string>
+    <string name="mac_remove_failed">Couldn’t remove that Mac. Try again.</string>
+    <string name="remove_named">Remove %1$s</string>
+    <string name="remove_title">Remove %1$s?</string>
+    <string name="remove_detail">It stops getting new texts right away. Texts already on that Mac stay there.</string>
+    <string name="country_row">Country for local numbers</string>
+    <string name="country_title">Country for numbers without a country code</string>
+    <string name="country_automatic">Automatic, from your SIM</string>
+    <string name="alerts_row">Tell me if my Mac stops getting texts</string>
+
+    <!-- Notifications -->
+    <string name="service_channel">Running in the background</string>
+    <string name="service_channel_help">Android requires this while SMSync can send texts to your Mac.</string>
+    <string name="service_paused">Paused</string>
+    <string name="service_no_wifi">Waiting for Wi-Fi</string>
+    <string name="service_starting">Getting ready…</string>
+    <string name="service_retrying">Couldn’t start. Trying again…</string>
+    <string name="service_waiting">Waiting for your Mac</string>
+    <string name="service_connected">Your Mac is connected</string>
+    <string name="stopped_channel">Problems</string>
     <string name="stopped_title">Your Mac isn’t getting new texts</string>
-    <string name="stopped_no_access">SMSync no longer has SMS access. Open SMSync to allow it and resume sync.</string>
-    <string name="stopped_by_android">Android stopped SMSync in the background. Open SMSync to resume sync.</string>
-    <string name="paired_macs_open">Paired Macs…</string>
-    <string name="paired_macs_title">Paired Macs</string>
-    <string name="paired_macs_none">No Mac is paired with this phone.</string>
-    <string name="paired_macs_close">Close</string>
-    <string name="paired_mac_unnamed">Unnamed Mac</string>
-    <string name="paired_mac_seen">Last connected %1$s</string>
-    <string name="paired_mac_paired">Paired %1$s, not connected since</string>
-    <string name="paired_mac_unknown">Not connected recently</string>
-    <string name="revoke_mac_title">Remove %1$s?</string>
-    <string name="revoke_mac_message">This Mac loses access immediately. Other paired Macs keep theirs. Messages already stored on the Mac are not deleted.</string>
-    <string name="revoke_mac_confirm">Remove</string>
-    <string name="revoke_mac_success">Mac removed.</string>
+    <string name="stopped_no_access">SMSync can’t read your texts anymore. Tap to fix it.</string>
+    <string name="stopped_by_android">Android stopped SMSync. Tap to start it again.</string>
 </resources>

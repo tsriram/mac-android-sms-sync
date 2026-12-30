@@ -59,7 +59,7 @@ class ProtocolInputStream(input: InputStream) : FilterInputStream(input) {
                 }
                 header.reset()
             }
-        } else if (++bodyBytes > 64) throw IOException("HTTP body too large")
+        } else if (++bodyBytes > LocalServer.PAIR_BODY) throw IOException("HTTP body too large")
         return value
     }
 

@@ -4,8 +4,6 @@ import android.content.SharedPreferences
 import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
-import java.util.Locale
-import java.util.UUID
 
 class AuthManager(private val prefs: SharedPreferences) {
     companion object {
@@ -13,14 +11,6 @@ class AuthManager(private val prefs: SharedPreferences) {
         private const val PREF_MACS = "paired_macs_v1"
         private const val SEEN_INTERVAL_MS = 600_000L
         private const val MAC_NAME_CHARS = 64
-        private const val PREF_CURRENT_PIN = "current_pin"
-        private const val PREF_PIN_EXPIRY = "pin_expiry"
-        private const val PREF_PIN_DEADLINE = "pin_monotonic_deadline"
-        private const val PREF_PIN_PROCESS = "pin_process"
-        private val processID = UUID.randomUUID().toString()
-        private const val PREF_PIN_ATTEMPTS = "pin_attempts"
-        private const val PIN_EXPIRY_MS = 120_000L
-        private const val MAX_PIN_ATTEMPTS = 5
         private val lock = Any()
         private val TOKEN_PATTERN = Regex("[0-9a-f]{64}")
     }
@@ -60,47 +50,11 @@ class AuthManager(private val prefs: SharedPreferences) {
 
     private val secureRandom = SecureRandom()
 
-    fun generatePin(): String = synchronized(lock) {
-        val previous = prefs.getString(PREF_CURRENT_PIN, null)
-        var pin: String
-        do { pin = String.format(Locale.US, "%06d", secureRandom.nextInt(1_000_000)) } while (pin == previous)
-        persist(prefs.edit()
-            .putInt("auth_version", 2)
-            .remove("paired_token_hashes_v1")
-            .putString(PREF_CURRENT_PIN, pin)
-            .putLong(PREF_PIN_EXPIRY, System.currentTimeMillis() + PIN_EXPIRY_MS)
-            .putLong(PREF_PIN_DEADLINE, System.nanoTime() + PIN_EXPIRY_MS * 1_000_000)
-            .putString(PREF_PIN_PROCESS, processID)
-            .putInt(PREF_PIN_ATTEMPTS, 0))
-        return@synchronized pin
-    }
-
-    data class ActivePin(val pin: String, val expiresAtMillis: Long, val expiresAtNanos: Long)
-
-    // Read code and deadline under the same lock used by pairing and regeneration.
-    fun getActivePinInfo(): ActivePin? = synchronized(lock) {
-        if (prefs.getInt("auth_version", 0) != 2) return@synchronized null
-        if (prefs.getString(PREF_PIN_PROCESS, null) != processID) return@synchronized null
-        val expires = prefs.getLong(PREF_PIN_EXPIRY, 0)
-        val deadline = prefs.getLong(PREF_PIN_DEADLINE, 0)
-        if (System.currentTimeMillis() >= expires || deadline - System.nanoTime() <= 0 ||
-            prefs.getInt(PREF_PIN_ATTEMPTS, 0) >= MAX_PIN_ATTEMPTS) return@synchronized null
-        val pin = prefs.getString(PREF_CURRENT_PIN, null) ?: return@synchronized null
-        ActivePin(pin, expires, deadline)
-    }
-
-    fun getActivePin(): String? = getActivePinInfo()?.pin
-
-    // Consuming a PIN and registering its credential must be one atomic operation.
-    // Only hashes are stored on the phone; legacy unregistered tokens are rejected.
-    fun pair(pin: String, macName: String? = null): String? = synchronized(lock) {
-        val storedPin = getActivePin() ?: return@synchronized null
-        val attempts = prefs.getInt(PREF_PIN_ATTEMPTS, 0) + 1
-        if (!MessageDigest.isEqual(storedPin.toByteArray(Charsets.UTF_8), pin.toByteArray(Charsets.UTF_8))) {
-            persist(prefs.edit().putInt(PREF_PIN_ATTEMPTS, attempts))
-            return@synchronized null
-        }
-
+    /**
+     * Admits one Mac. Call only after it proved it knows the code the user entered; see [PairingOffer].
+     * Only a hash is stored on the phone.
+     */
+    fun issue(macName: String? = null): String = synchronized(lock) {
         val bytes = ByteArray(32).also { secureRandom.nextBytes(it) }
         val token = bytes.joinToString("") { "%02x".format(it) }
         val hashes = prefs.getStringSet(PREF_TOKEN_HASHES, emptySet())!!.toMutableSet()
@@ -109,12 +63,7 @@ class AuthManager(private val prefs: SharedPreferences) {
         macName?.filter { !it.isISOControl() }?.trim()?.take(MAC_NAME_CHARS)?.ifBlank { null }?.let { mac.put("name", it) }
         persist(prefs.edit()
             .putString(PREF_MACS, details().put(hash(token), mac).toString())
-            .putStringSet(PREF_TOKEN_HASHES, hashes)
-            .remove(PREF_CURRENT_PIN)
-            .remove(PREF_PIN_EXPIRY)
-            .remove(PREF_PIN_DEADLINE)
-            .remove(PREF_PIN_PROCESS)
-            .remove(PREF_PIN_ATTEMPTS))
+            .putStringSet(PREF_TOKEN_HASHES, hashes))
         return@synchronized token
     }
 
@@ -146,8 +95,7 @@ class AuthManager(private val prefs: SharedPreferences) {
     }
 
     fun revokeAll() = synchronized(lock) {
-        persist(prefs.edit().remove(PREF_TOKEN_HASHES).remove(PREF_MACS).remove(PREF_CURRENT_PIN)
-            .remove(PREF_PIN_EXPIRY).remove(PREF_PIN_DEADLINE).remove(PREF_PIN_PROCESS).remove(PREF_PIN_ATTEMPTS))
+        persist(prefs.edit().remove(PREF_TOKEN_HASHES).remove(PREF_MACS))
     }
 
     private fun hash(token: String): String = MessageDigest.getInstance("SHA-256")

@@ -1,15 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_blue">#90CAF9</color>
-    <color name="brand_blue_light">#90CAF9</color>
-    <color name="on_brand">#102A43</color>
-    <color name="status_green">#81C784</color>
-    <color name="status_amber">#FFD180</color>
-    <color name="status_red">#EF9A9A</color>
-    <color name="status_gray">#B0BEC5</color>
-    <color name="card_bg">#202124</color>
-    <color name="page_bg">#121315</color>
-    <color name="text_primary">#F1F3F4</color>
-    <color name="text_secondary">#BDC1C6</color>
-    <color name="divider">#5F6368</color>
+    <color name="brand">#9BDCC8</color>
+    <color name="on_brand">#10231C</color>
+    <color name="accent">#9BDCC8</color>
+    <color name="accent_wash">#30463A</color>
+    <color name="page_bg">#151B19</color>
+    <color name="card_bg">#26302C</color>
+    <color name="text_primary">#EEF3F0</color>
+    <color name="text_secondary">#B4C0BA</color>
+    <color name="divider">#3B4742</color>
+    <color name="attention">#FFCF8F</color>
+    <color name="attention_wash">#4A3A22</color>
 </resources>
