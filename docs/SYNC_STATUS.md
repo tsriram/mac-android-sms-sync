@@ -1,19 +1,26 @@
 # Connection and sync status
 
-Mac menu, main-window banner, and Settings use the same status titles and descriptions. The main window keeps cached conversations visible during interruption and recovery.
+The Mac shows one status line in the sidebar, the menu, and Settings, and at most one notice with one button. Both come from `PhoneStatus.swift`.
 
-| Status | Evidence and behavior |
+| Status line | Meaning |
 | --- | --- |
-| Sync paused | Connection work is stopped. Sync Now explicitly resumes it. |
-| Searching | Discovery is active; finding an address does not prove a connection. |
-| Connecting | The authenticated, certificate-pinned device-information request is pending. |
-| Pair your phone / Verifying pairing | Credentials are needed or being verified. Neither state counts as connected. |
-| Syncing messages | Device information and protocol compatibility were confirmed. Pages are being reconciled; the displayed count is messages checked in this attempt, not a percentage or number of new messages. |
-| Connected · Live updates | A full reconciliation completed and the socket confirmed communication with a received message or pong. |
-| Live updates reconnecting | HTTP reconciliation completed but the live socket is unavailable. The socket retries and periodic reconciliation continues. This is an amber state. |
-| Sync interrupted · Retrying | A reconciliation request failed. The UI explains recovery and retained progress; automatic retry remains enabled. |
-| Needs attention | Storage, incompatible protocol, or revocation needs intervention. An incompatible protocol stops connection work until the user retries after updating. |
-| Clearing / Revoking | A requested operation is in progress; it is not presented as an error. |
+| No phone connected / Waiting for your phone | Nothing is paired, or a setup code is on screen. |
+| Connecting to … | The first attempts, including short interruptions. No warning yet. |
+| … is connected | A full check completed. Live updates or periodic checks keep it current. |
+| Copying messages… / Checking for new texts… | The first import, with a percentage, or a visible later pass. |
+| … is out of reach | Several attempts failed. Retrying continues. |
+| Paused | The user paused, or deleted local data. |
+| Needs attention | Storage, or an incompatible app version. |
+
+| Notice, most important first | Button |
+| --- | --- |
+| Many messages disappeared from the phone | Choose what to do |
+| Your phone removed this Mac | Connect Again |
+| Did you reset your phone? | Connect Again |
+| Paused | Resume |
+| The phone needs attention | Try Again |
+| Can’t reach your phone | Help Me Fix It |
+| Login codes arrive late | Not Now; approval happens on the phone |
 
 Connection health describes the latest observation. A silent network failure may remain undetected until an HTTP request or socket heartbeat fails. Transport timeouts, sleep/wake handling, and adaptive reconnect behavior remain items 9 and 12.
 
@@ -21,7 +28,7 @@ Connection health describes the latest observation. A silent network failure may
 
 The Mac reads saved message count and `lastSyncTimestamp` for the paired certificate fingerprint from Core Data after opening storage and completed passes. The timestamp is written with the final page's transaction. Lightweight unchanged polls do not advance it; recent previews never advance it either. A partial pass does not advance it; a failed save cannot report completion. Restarting restores the same committed value. Different phones have separate summaries. Unpairing hides the old phone's summary while retaining its history; clearing history removes the summary and messages together.
 
-The menu labels this value Last completed, refreshes relative text periodically, and exposes the full date in a tooltip. Saved SMS is the number currently retained for the paired phone, including partially imported history after the next statistics refresh. Archived history is still readable but is not counted as the currently paired phone's history.
+The sidebar and Settings show this time. The saved count is the number currently retained for the paired phone, including partially imported history after the next statistics refresh. Archived history is still readable but is not counted as the currently paired phone's history.
 
 Contact request failures are nonblocking and visible in the menu and main window. Unauthorized contact requests return to pairing. Contact permission disclosure, empty responses, cache freshness, and device scoping still need item 13.
 

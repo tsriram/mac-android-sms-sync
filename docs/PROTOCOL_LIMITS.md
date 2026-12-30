@@ -5,7 +5,7 @@ Update both apps. Unsupported requests are rejected. Oversized phone data is sho
 | Boundary | Limit / behavior |
 | --- | --- |
 | Android HTTP headers | 8 KiB, one request per connection. Folded/malformed headers and duplicate security/framing headers are rejected. HTTP responses close the connection; live upgrades remain open. |
-| Pairing body | Exactly 10 ASCII bytes: `pin=` plus six digits. POST and form content type are required. No URL PIN, duplicate/unknown query fields, chunked encoding, or content encoding. No general body parser/temp-file allocation is used. |
+| Pairing body | Exactly 141 ASCII bytes: `nonce=` and `&proof=`, each with 64 lowercase hex digits. POST and form content type are required. No duplicate/unknown query fields, chunked encoding, or content encoding. No general body parser/temp-file allocation is used. |
 | Other request bodies | Absent or Content-Length 0. GET for reads/live upgrade; POST for revocation. |
 | Numeric parameters | Unsigned decimal syntax, parsed range checks, known names only, exactly one value. Sync pages are 1–200 rows. Legacy offset pages are at most 200 rows and offset 100,000. |
 | Legacy timestamp route | `since` is rejected. The Mac helper fails locally; use bounded ID reconciliation. |
@@ -38,7 +38,7 @@ A phone with more than 10,000 contact rows supplies names for the first 10,000 o
 
 ## Runtime acceptance still required
 
-- Exercise exact limits and one-byte-over cases, duplicate query/security headers, invalid numbers, invalid methods, compressed/chunked bodies, malformed PIN forms, and oversized messages/contacts.
+- Exercise exact limits and one-byte-over cases, duplicate query/security headers, invalid numbers, invalid methods, compressed/chunked bodies, malformed pairing forms, and oversized messages/contacts.
 - Drip HTTP headers/bodies/responses and live frames; confirm deadlines close transports and release resources without thread growth.
 - Pipeline upgrade headers and malicious large/fragmented frames in the same write; confirm rejection before payload allocation, while ordinary Mac heartbeat/close frames continue working.
 - Verify pinning/redirect behavior with streaming reads, absent/false Content-Length, wrong content types, malformed JSON, and cancellation before/after headers.

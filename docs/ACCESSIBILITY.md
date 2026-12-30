@@ -73,15 +73,9 @@ long translated labels and counts, button hit areas, TalkBack heading/stat trave
 expand/collapse, status changes, and QR scanning in both modes. No emulator/device,
 TalkBack, screenshot, or instrumented checks have been run for this slice.
 
-## Mac pairing layout, focus, and reduced motion
+## Mac setup, focus, and reduced motion
 
-Pairing uses a bounded, flexible-width sheet with scrollable guidance/code/camera/
-error content and a separate persistent Pair/Cancel footer. Long content can scroll
-instead of pushing actions below the sheet. Existing Return/Escape shortcuts and
-owned cancellation remain. Focus returns to the code field after stopping/finishing
-scanning, a synchronous camera-start failure, or a pairing error; the field’s
-accessibility hint includes the current error. Background/dismissed scanner changes
-do not request focus.
+Setup scrolls when space is short, reads the code one character at a time, and describes the QR code. Its white background does not change in dark mode. Checklist items announce Done or To do.
 
 Conversation details use no spring or slide transition when Reduce Motion is on.
 The details control exposes the contact and expanded/collapsed state. Details
@@ -89,9 +83,8 @@ content scrolls vertically for long names or increased text. Settings now has
 minimum/ideal dimensions instead of one fixed size, and About uses the same grouped
 form style as other tabs.
 
-Acceptance pending: pairing at minimum sheet/window sizes with QR preview and long
-errors, keyboard reachability of pinned actions, focus after success/failure/stop,
-backgrounding and dismissal, VoiceOver error hints, settings resizing, details with
+Acceptance pending: setup at the minimum window size, keyboard access to its
+help, VoiceOver over the code and checklist, settings resizing, details with
 long content, and Reduce Motion on/off. No rendered or assistive-technology checks
 were performed for this slice.
 

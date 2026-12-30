@@ -453,3 +453,14 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Fixed a failure the new test found: more than about 1,000 conversations changing at once stopped sync with a storage error.
 - Validation: every check passed locally and on GitHub. The 50,000-message import took 5 seconds locally and 8 on GitHub, over loopback.
 - Not verified: a large history on a physical phone over Wi-Fi. GitHub sometimes has no Mac machine free, which fails a run without a code problem; rerun it.
+
+## 2026-12-29 — Redesign setup and status in both apps
+
+- Pairing is reversed: the Mac shows a one-time code and the phone scans or types it. This replaces PINs, the phone picker, the code sheet, clipboard paste, and the Mac's camera use. Older versions cannot pair with this one. See `docs/PAIRING_UX.md`.
+- Phone: rewritten as a guided setup, then a home screen with one status sentence and one action.
+- Mac: setup is a code and a checklist. One status line and at most one notice replace the separate connection panels. The menu starts with the latest login code and opens conversations. The unread-count option moved to Settings.
+- The Mac now offers itself over Bluetooth during setup, or when the phone asks, instead of needing an Allow Codes button.
+- A Mac removed on the phone keeps its messages and says how to connect again.
+- Validation: Android unit tests, lint, and the TLS device test passed; every phone screen was checked on an API 37 emulator. All six Mac scripts passed, including 50,000 messages, impostor phones, wrong codes, and reconnecting after removal. Mac screens were rendered with a stand-in phone, and the drawn code was decoded.
+- The Mac code also paired with the Android app on the emulator, stayed connected, and noticed when the phone removed it. That phone had no messages.
+- Not verified: scanning with a physical camera, the approval dialog with a real Mac, light mode and large text on a phone, and Android before 17.

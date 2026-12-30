@@ -26,8 +26,8 @@ Self-managed associations need no Bluetooth, but their permission is limited to 
 ## How SMSync uses it
 
 1. The phone includes `codesDelayed` in `/api/info` when it runs Android 17 or later, has no association, and supports Bluetooth LE. The flag is also part of `historyRevision`, so the Mac reconciles as soon as it changes.
-2. The Mac then offers **Allow Codes**. Only that button starts Bluetooth, which may show the macOS permission prompt. The Mac advertises an SMSync service UUID for three minutes and stops once the phone reports codes are visible.
-3. The phone shows a card with **Find My Mac**, which opens Android's dialog filtered to that UUID. The phone app needs no Bluetooth permission.
+2. The Mac advertises an SMSync service UUID over Bluetooth by itself, only while its setup is open or the phone reports `approvingCodes` (the user is on the phone's login-code screen). The first time, macOS may ask about Bluetooth. It stops once the phone reports codes are visible.
+3. During setup, or later from **Login codes**, the phone opens Android's dialog filtered to that UUID. The phone app needs no Bluetooth permission.
 4. The association grants the Mac nothing. Any nearby device could advertise the UUID, but message access still depends only on certificate pinning and the paired credential.
 5. Removing the last paired Mac, from either app, removes the association.
 

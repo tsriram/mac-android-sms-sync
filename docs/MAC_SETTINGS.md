@@ -10,7 +10,7 @@ showSettingsWindow responder action. There is no independent settings coordinato
 or duplicate custom settings window.
 
 Opening Settings activates the app and closes the popover. A window-key observer
-also closes the popover when an existing Settings window is reopened. Phone & Sync
+also closes the popover when an existing Settings window is reopened. Phone
 combines shared connection status, Pause/Resume, manual connection, pairing identity,
 saved counts, and last completed sync. Storage contains per-phone history management
 and Clear All Local Data, with the existing confirmations and recovery controls.
@@ -65,13 +65,13 @@ Signed bundle and real login acceptance remain release gates.
 
 ## Devices and saved history
 
-Phone & Sync settings distinguishes the single active pairing from history retained
+Phone settings distinguishes the single active pairing from history retained
 for previously paired phones. It shows the saved pairing name, full selectable
 certificate identity, and last-known address/port, without exposing credentials.
 The address is routing information and is not a claim that the phone is online.
 An unpaired installation offers Set Up Phone through the existing reader workflow.
 
-Phone & Sync settings presents the unpair confirmation. It captures the displayed
+Phone settings presents the unpair confirmation. It captures the displayed
 phone’s identity and names it in the confirmation; the coordinator rechecks that
 identity before starting. If another pairing replaced it while the dialog was
 open, nothing is unpaired and recovery text explains the change. Unpair actions

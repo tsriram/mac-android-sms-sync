@@ -24,6 +24,7 @@ The main scroll view applies system-window insets. Background operation uses a u
 | `READ_SMS` | Read SMS history and changes from the system provider for paired Macs. The only SMS permission requested. |
 | `READ_CONTACTS` | Resolve contact names for messages; an explicit optional runtime request with denial/settings recovery. See `ONBOARDING.md` for implementation and pending acceptance. |
 | `POST_NOTIFICATIONS` | Show the foreground sync notification on Android 13+; optional and requested only from its own setup action. Denial does not block sync. |
+| `CAMERA` | Scan the code shown by the Mac, on the scanning screen only. Optional: the code can be typed. Images are neither saved nor sent. |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | Local encrypted server connections and network monitoring. |
 | `ACCESS_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE` | Wi-Fi address lookup and multicast discovery. |
 | `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_REMOTE_MESSAGING` | User-started remote messaging with a visible notification and Pause action; declare this use in the release submission. |
@@ -36,7 +37,7 @@ There are no SMS/MMS delivery receivers and no `RECEIVE_SMS`, `SEND_SMS`, call-l
 - **Requested restricted permission:** `android.permission.READ_SMS`.
 - **Core functionality:** SMSync lets a user read their Android phone's SMS history and new messages on their paired Mac over the local network. The Android companion reads message contents, sender/recipient addresses, timestamps, and message metadata. It serves them only to authenticated paired clients over TLS. The Mac retains a local copy.
 - **Why access is necessary:** Importing existing conversations and observing subsequent SMS changes requires reading the SMS provider. A verification-code retrieval flow alone does not provide conversation history. SMSync does not need to send messages or replace the default messaging app.
-- **User control:** Before requesting SMS permission, the Android screen explains message access, verification codes, background transfer, paired Macs, and retained copies. Users approve Android's runtime permission and explicitly transfer a short-lived identity-bearing pairing code to the Mac. Android can revoke every paired Mac; a connected Mac can revoke itself. Revocation does not delete existing Mac history.
+- **User control:** Before requesting SMS permission, the Android screen explains message access, verification codes, background transfer, paired Macs, and retained copies. Users approve Android's runtime permission and explicitly scan or type a one-time code shown by their Mac. Android can revoke every paired Mac; a connected Mac can revoke itself. Revocation does not delete existing Mac history.
 - **Data handling:** Direct HTTPS/WSS communication with certificate pinning; Android identity in Keystore, Mac credential in Keychain. No application-operated relay, advertising, or analytics service is implemented. Message and contact data are stored on the Mac. Final privacy and Data safety answers must account for the shipped implementation and dependencies; do not infer “no data collection” solely from local networking.
 
 ## Reviewer demonstration to record before submission
@@ -44,8 +45,8 @@ There are no SMS/MMS delivery receivers and no `RECEIVE_SMS`, `SEND_SMS`, call-l
 Use synthetic messages and contacts. Provide the exact Android release version, a usable signed Mac companion, installation instructions, and a recording without personal messages or usable pairing credentials.
 
 1. Install on a supported phone without changing its default messaging app.
-2. Show the SMS disclosure and Android grant flow. Explain optional contacts, then tap Start sync and show the notification request and Pause action.
-3. Put both devices on the same network. Show discovery, the phone's pairing code, and successful pairing on the Mac.
+2. Show the SMS disclosure and Android grant flow. Explain optional contacts, and show Pause in Settings.
+3. Put both devices on the same network. Scan the Mac's code with the phone and show both moving on.
 4. Show historical SMS and a newly received SMS appearing on the Mac. Show that the existing messaging app still receives messages.
 5. Revoke pairing on the phone and demonstrate that the Mac loses access. Explain that downloaded history remains.
 6. Demonstrate permission denial/revocation and recovery once the corresponding TODO work is complete. Record actual release behavior; do not promise unfinished flows.

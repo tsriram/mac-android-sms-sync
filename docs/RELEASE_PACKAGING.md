@@ -18,7 +18,7 @@ target, gets its output path from SwiftPM, and combines the executables with `li
 The minimum OS also appears in Package.swift and the bundled Info.plist; keep these
 three declarations aligned when changing OS support.
 
-Both modes copy the application Info.plist and apply the existing camera/network
+Both modes copy the application Info.plist and apply the existing network/Bluetooth
 entitlements using an ad-hoc signature. The script checks plist syntax and the bundle
 signature; release packaging also requires both arm64 and x86_64 slices. It assembles
 in a temporary directory and replaces the prior artifact only after these steps

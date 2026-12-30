@@ -44,6 +44,14 @@ Work in order, one logical change per commit, with a `worklog.md` entry for each
 - [ ] 21. Repair the local Command Line Tools: Swift 6.3.3 is paired with a 6.4 SDK, and `swift build` fails to start. Needs an administrator. Until then, run the Mac tests with `SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.5.sdk`.
 - [x] 22. Add CI, and test 50,000-message histories on both sides.
 
+## Redesign — one step at a time
+
+- [x] R1. Pair by scanning the Mac's code with the phone. Both sides prove they know it.
+- [x] R2. Phone: guided setup, one status sentence, one button when something is wrong.
+- [x] R3. Mac: a two-screen setup, one status line, one notice at a time, and the latest code first in the menu.
+- [x] R4. Rewrite messages as what happened and what to do.
+- [ ] R5. Go through a clean install on a physical phone and Mac.
+
 ## Phase 5 — Release
 
 - [ ] 23. Mac: Developer ID, hardened runtime, notarization, icon, installer, automatic updates.

@@ -67,8 +67,8 @@ mac-android-sms-sync/
 3. Connect your Android device via USB
 4. Enable Developer Options → USB Debugging
 5. Run the app
-6. Read the SMS disclosure, tap **Allow SMS access**, and approve the Android permission request. Installer restrictions can prevent a grant; becoming the default SMS app is not supported.
-7. Tap **Start sync**, then connect your phone and Mac to the same Wi-Fi. When ready, the app shows the phone address.
+6. Tap **Allow access to texts** and approve. SMSync does not replace your messaging app.
+7. Scan the code shown by the Mac app, with both on the same Wi-Fi.
 
 See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the Play declaration draft, permission inventory, and pending submission gates. Use **Pause sync** in the app or notification to stop. Sync resumes by itself after the phone restarts, SMSync updates, or Android ends the process. After a force stop, open SMSync to resume. See [background lifecycle](docs/ANDROID_BACKGROUND.md) for recovery behavior and pending device validation.
 
@@ -78,8 +78,7 @@ See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the
 2. Select your Mac as the build destination
 3. Press Cmd+R to build and run
 4. The app will appear in the menu bar
-5. Click the icon → "Set Up Phone…"
-6. Tap "Show Pairing Code" in the Android app, then enter the complete code in the Mac app. The code verifies the phone’s identity and expires after two minutes.
+5. The window shows a code. Scan it with SMSync on your phone, or type it there.
 
 ### Packaged Mac builds
 
@@ -88,7 +87,7 @@ for an optimized Apple Silicon + Intel app. Both use ad-hoc signing and are for 
 use. Debug builds temporarily save pairing credentials in
 `~/Library/Application Support/SMSync/DevelopmentPairing/credentials.json`, so
 pairing survives app quits without Keychain prompts. This development-only file is
-unencrypted, with owner-only access (directory `0700`, file `0600`). Unpairing removes
+unencrypted, with owner-only access (directory `0700`, file `0600`). Removing the phone deletes
 it. Saved messages are separate. Release builds still use Keychain. To opt a debug
 build back into Keychain, quit SMSync and launch
 `SMSYNC_USE_KEYCHAIN=1 mac/build/SMSync.app/Contents/MacOS/SMSync`.
@@ -98,10 +97,10 @@ notarization, installation, and updates remain pending; see
 
 ## Usage
 
-- **Menu bar icon**: Connection status, Open Messages, and Sync Now or Pause/Resume
+- **Menu bar icon**: The latest login code, recent texts, and the phone’s status
 - **Full window**: Click "Open Messages" for conversations and message threads
 - **Search**: Press Command-F to search senders and saved messages together. Selecting a message result opens it beside the results.
-- **Settings**: Phone & Sync manages pairing and connection; Storage manages saved local history
+- **Settings**: Phone shows the connection and removes the phone; Storage manages saved local history
 - **Updates**: While Android sync is enabled and both devices are connected, live change signals and periodic reconciliation keep the Mac’s SMS copy up to date. Delivery is not guaranteed to be immediate.
 
 ## Privacy
@@ -115,11 +114,11 @@ notarization, installation, and updates remain pending; see
 
 Messages, contacts, device information, and live events require a paired credential over TLS 1.2 or newer. The Android identity key stays in Android Keystore; the Mac stores its credential and the verified certificate fingerprint together in Keychain. No HTTP/WS fallback is provided.
 
-Tap **Show Pairing Code** on your phone and enter the complete `SMSYNC1:…` code on the Mac. The code contains the phone’s full certificate fingerprint and a two-minute, single-use PIN. Only use a code obtained directly from your phone or through a trusted transfer. The Mac checks the fingerprint before sending the PIN or any credential. Five incorrect PIN attempts require generating a new code on the phone.
+The Mac shows a one-time code. Your phone reads it with its camera, so it never crosses the network. Each device then proves that it knows the code before the Mac trusts the phone's certificate or the phone gives the Mac access. See [pairing](docs/PAIRING_UX.md).
 
-Update both apps together and pair again after upgrading from the plaintext prototype. Old credentials and old PINs are intentionally rejected; the Mac removes its legacy UserDefaults token. A changed or reinstalled phone also needs explicit pairing again.
+Update both apps together. Versions that showed the code on the phone cannot pair with newer ones. A reset or reinstalled phone needs to be connected again.
 
-To revoke access, choose **Unpair Phone…** in the Mac menu bar while the phone is online, or **Paired Macs…** on Android to remove one or all of them. Revocation rejects further access and closes live connections; it cannot retract data already received or in flight. Stored message history stays on the Mac until you clear it.
+To remove access, choose **Remove Phone…** in the Mac's settings while the phone is online, or remove the Mac in the phone's settings. This closes live connections and rejects further access. It cannot take back data already received. Messages stay on the Mac until you delete them.
 
 See [SECURITY.md](SECURITY.md) for the trust model and validation details. Public-release work remains tracked in [TODO.md](TODO.md).
 

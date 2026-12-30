@@ -5,7 +5,7 @@
 | Work | Owner and limits |
 | --- | --- |
 | Screen message/phone-number counts | ActivityWorkModel survives rotation. One count request is admitted at a time; repeated refreshes coalesce. Queries use only ID projections, close cursors with `use`, and accept a CancellationSignal. Stopping the screen invalidates results and requests cancellation. |
-| Pairing-code generation and credential removal | A separate serial worker in ActivityWorkModel captures application context, never views or the activity. One operation is admitted at a time. Stale pairing results are hidden after stop; authorized revocation finishes after screen closure. Workers shut down when the model is cleared. |
+| Listing and removing paired Macs | A separate serial worker in ActivityWorkModel captures application context, never views or the activity. One operation is admitted at a time. authorized revocation finishes after screen closure. Workers shut down when the model is cleared. |
 | UI updates | Lifecycle-aware LiveData observers and the main handler. Screen workers return values rather than touching widgets. |
 | Service startup/cleanup and provider observation | Existing serial service worker, generation checks, and coalesced observer invalidations. Cleanup remains off the UI thread. |
 | HTTP and WebSocket request handlers | BoundedRequestRunner allows eight handlers across server generations, with no queued sockets. Saturated admission closes the new connection. An old provider call retains its slot until its handler finishes, even after a service restart. |

@@ -2,7 +2,7 @@
 
 ## Choosing a phone
 
-An unpaired Mac lists discovered phones in its menu. Selecting a phone opens pairing; an advertisement alone never authorizes a connection. The pairing code still supplies the certificate fingerprint, and HTTPS/WSS still verify it before sending credentials.
+While the Mac shows its setup code, it asks every discovered phone whether it scanned that code. An advertisement alone never authorizes a connection; see `PAIRING_UX.md`. An address typed under **Having trouble?** is checked the same way.
 
 Android advertises its model and certificate fingerprint in Bonjour TXT data. An already paired Mac only automatically selects advertised candidates matching the saved fingerprint. TXT data is an untrusted routing hint: copying a fingerprint into another advertisement cannot bypass TLS pinning. Advertisements expose a stable public identifier on the local network.
 
