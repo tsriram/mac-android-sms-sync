@@ -31,6 +31,16 @@ struct MenuBarView: View {
                     .font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
             }
             .buttonStyle(.borderedProminent).tint(ReaderTheme.outgoing).controlSize(.large)
+            HStack {
+                AppSettingsButton()
+                Spacer()
+                Button {
+                    viewModel.disconnect()
+                    NSApplication.shared.terminate(nil)
+                } label: { Label("Quit SMSync", systemImage: "power") }
+                .keyboardShortcut("q")
+            }
+            .buttonStyle(.borderless).font(.callout)
         }
         .padding(18)
         .frame(width: 340)
@@ -48,15 +58,9 @@ struct MenuBarView: View {
                 if let device = viewModel.pairedDeviceID, database.conversations.unread(from: device) > 0 {
                     Button("Mark All as Read on This Mac") { Task { try? await database.markAllRead(deviceID: device) } }
                 }
-                Divider()
-                AppSettingsButton()
-                Button("Quit SMSync") {
-                    viewModel.disconnect()
-                    NSApplication.shared.terminate(nil)
-                }
             } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("More options")
+            .accessibilityLabel("Phone options")
             .popover(isPresented: $showsHelp) { PhoneHelpView(viewModel: viewModel) }
         }
     }

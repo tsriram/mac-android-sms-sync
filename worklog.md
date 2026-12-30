@@ -471,3 +471,8 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - The Mac now looks for deletions from the newest messages back and stops when the counts agree. Only the Mac app changes.
 - Validation: the coordinator test covers a recent deletion (one page), the oldest one, and 50,000 messages. All six Mac scripts passed.
 - Not verified: how long a full pass takes on the physical phone. A single text older than the newest 2,000 still needs one.
+
+## 2026-12-29 — Show Settings and Quit in the menu
+
+- Quit was only inside the menu's ⋯ button, where it was not found. Settings and Quit SMSync now sit at the bottom of the menu.
+- Validation: the menu was rendered with temporary data. Not verified: clicking them in the running app.
