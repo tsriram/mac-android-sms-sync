@@ -10,6 +10,7 @@ xcrun swiftc -parse-as-library \
     SMSync/Services/PhoneEndpoint.swift \
     SMSync/Services/SecureConnection.swift \
     SMSync/Services/PairingCredentialStore.swift \
+    SMSync/Services/PairingOffer.swift \
     Tests/SMSSyncClientAuthTests.swift \
     -o "$test_build_dir/auth-tests"
 "$test_build_dir/auth-tests"

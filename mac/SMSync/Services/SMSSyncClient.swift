@@ -18,7 +18,7 @@ class SMSSyncClient: ObservableObject {
         session = nil
         self.fingerprint = fingerprint
         self.deviceToken = deviceToken
-        if let fingerprint, PairingCode.validFingerprint(fingerprint) {
+        if let fingerprint, PhoneIdentity.validFingerprint(fingerprint) {
             session = sessionFactory(fingerprint)
         }
     }
@@ -91,6 +91,8 @@ class SMSSyncClient: ObservableObject {
         let recentPreview: Bool?
         /// Android is hiding recent texts with codes from the phone app. Absent on older versions.
         let codesDelayed: Bool?
+        /// The user is approving this Mac on the phone right now.
+        var approvingCodes: Bool? = nil
         /// Country the phone used for conversation keys.
         let numberRegion: String?
     }
@@ -98,7 +100,8 @@ class SMSSyncClient: ObservableObject {
     struct PairResponse: Codable {
         let paired: Bool
         let deviceToken: String?
-        let error: String?
+        let proof: String?
+        let deviceName: String?
     }
 
     struct ContactJSON: Codable {
@@ -136,12 +139,13 @@ class SMSSyncClient: ObservableObject {
         return page
     }
 
-    func initPairing(pin: String) async throws -> PairResponse {
-        guard pin.count == 6, pin.utf8.allSatisfy({ (48...57).contains($0) }),
-              let baseURL, let url = URL(string: "\(baseURL)/api/pair") else {
-            throw SyncError.invalidURL
-        }
-        var request = URLRequest(url: url)
+    struct PairedPhone { let deviceToken: String; let name: String? }
+
+    /// Nil when this phone is not waiting for this code, which is the normal answer until it is scanned.
+    func pair(_ offer: PairingOffer) async throws -> PairedPhone? {
+        guard let baseURL, let url = URL(string: "\(baseURL)/api/pair") else { throw SyncError.invalidURL }
+        guard let session, let fingerprint else { throw SecureConnectionError.missingIdentity }
+        var request = URLRequest(url: url, timeoutInterval: 5)
         request.httpMethod = "POST"
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         // Lets the phone show which Mac this is. Sent only over the pinned connection.
@@ -149,16 +153,17 @@ class SMSSyncClient: ObservableObject {
             .addingPercentEncoding(withAllowedCharacters: .alphanumerics), !name.isEmpty {
             request.setValue(name, forHTTPHeaderField: "X-SMSync-Mac-Name")
         }
-        request.httpBody = Data("pin=\(pin)".utf8)
-        guard let session else { throw SecureConnectionError.missingIdentity }
+        request.httpBody = Data("nonce=\(offer.nonce)&proof=\(offer.proof(fingerprint: fingerprint))".utf8)
         let (data, response) = try await Self.boundedData(for: request, session: session, readUnauthorized: true)
         guard let http = response as? HTTPURLResponse else { throw SyncError.invalidResponse }
-        guard http.statusCode == 200 || http.statusCode == 401 else {
-            throw SyncError.httpStatus(http.statusCode)
-        }
-        let pairing = try Self.decode(PairResponse.self, from: data)
-        guard (pairing.error?.utf16.count ?? 0) <= 1024 else { throw SyncError.invalidResponse }
-        return pairing
+        if http.statusCode == 401 { return nil }
+        guard http.statusCode == 200 else { throw SyncError.httpStatus(http.statusCode) }
+        let reply = try Self.decode(PairResponse.self, from: data)
+        // Without the phone's proof, anything on this network could claim to be the phone.
+        guard reply.paired, let token = reply.deviceToken, let proof = reply.proof,
+              PairingCredential(deviceToken: token, fingerprint: fingerprint).isValid,
+              offer.accepts(phoneProof: proof, fingerprint: fingerprint, token: token) else { throw SyncError.invalidResponse }
+        return PairedPhone(deviceToken: token, name: reply.deviceName.map { String($0.prefix(64)) }.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     func fetchAllSMS(offset: Int = 0, limit: Int = 200) async throws -> SMSResponse {
@@ -262,11 +267,11 @@ class SMSSyncClient: ObservableObject {
             switch self {
             case .incompatibleProtocol: return "Update the Android app to use resumable sync, then reconnect."
             case .identityChanged: return "The device at this address is not the phone you paired. If you reset the phone or reinstalled SMSync, pair again."
-            case .invalidURL: return "The phone address or pairing PIN is invalid."
+            case .invalidURL: return "The phone’s address isn’t valid."
             case .invalidResponse: return "The phone returned an invalid response."
-            case .permissionDenied: return "Allow the required access in SMSync on your phone, start sync, and retry. Your pairing has been kept."
+            case .permissionDenied: return "SMSync can’t read the texts on your phone. Open it there and allow access."
             case .responseTooLarge: return "Phone data exceeds the supported transfer limits. Sync is paused and saved history is unchanged by this response."
-            case .unauthorized: return "Pair this Mac with your phone again to continue."
+            case .unauthorized: return "Your phone no longer recognizes this Mac. Connect it again."
             case .httpStatus(let status): return "The phone returned an error (\(status))."
             }
         }

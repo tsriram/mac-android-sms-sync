@@ -6,7 +6,7 @@ struct PairingCredential: Codable, Equatable {
     let fingerprint: String
 
     var isValid: Bool {
-        PairingCode.validFingerprint(fingerprint) && deviceToken.utf8.count == 64 &&
+        PhoneIdentity.validFingerprint(fingerprint) && deviceToken.utf8.count == 64 &&
             deviceToken.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 }

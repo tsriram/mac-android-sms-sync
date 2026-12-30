@@ -8,6 +8,7 @@ for configuration in debug release; do
     if [[ "$configuration" == debug ]]; then flags+=(-D DEBUG); fi
     xcrun swiftc -parse-as-library "${flags[@]}" \
         SMSync/Services/SecureConnection.swift \
+        SMSync/Services/PhoneEndpoint.swift \
         SMSync/Services/PairingCredentialStore.swift \
         SMSync/Services/FilePairingStore.swift \
         SMSync/Services/PairingStoreFactory.swift \

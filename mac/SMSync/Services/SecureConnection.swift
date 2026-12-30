@@ -2,37 +2,21 @@ import Foundation
 import Security
 import CryptoKit
 
-struct PairingCode {
-    let fingerprint: String
-    let pin: String
-
-    init(_ value: String) throws {
-        let fields = value.filter { !$0.isWhitespace }.split(separator: ":", omittingEmptySubsequences: false)
-        guard fields.count == 3, fields[0] == "SMSYNC1",
-              Self.validFingerprint(String(fields[1])), fields[2].utf8.count == 6,
-              fields[2].utf8.allSatisfy({ (48...57).contains($0) }) else {
-            throw SecureConnectionError.invalidPairingCode
-        }
-        fingerprint = fields[1].lowercased()
-        pin = String(fields[2])
-    }
-
+enum PhoneIdentity {
     static func validFingerprint(_ value: String) -> Bool {
         value.utf8.count == 64 && value.lowercased().utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 }
 
 enum SecureConnectionError: LocalizedError {
-    case invalidPairingCode
     case missingIdentity
     case invalidCredential
     case keychain(OSStatus)
     var errorDescription: String? {
         switch self {
-        case .invalidPairingCode: return "Paste the complete pairing code shown in SMSync on your phone."
-        case .missingIdentity: return "Verify your phone with a new pairing code before connecting."
-        case .invalidCredential: return "The saved pairing is invalid. Pair with your phone again."
-        case .keychain(let status): return "Could not access the pairing in Keychain (\(status)). Unlock your Mac and try again."
+        case .missingIdentity: return "Connect your phone again to continue."
+        case .invalidCredential: return "The saved connection to your phone is damaged. Connect it again."
+        case .keychain(let status): return "Couldn’t open the saved connection in your Keychain (\(status)). Unlock your Mac and try again."
         }
     }
 }
@@ -49,7 +33,7 @@ final class PinnedSessionDelegate: NSObject, URLSessionTaskDelegate {
     private func record(rejected value: Bool) { lock.lock(); rejected = value; lock.unlock() }
 
     static func matches(_ certificateData: Data, fingerprint: String) -> Bool {
-        guard PairingCode.validFingerprint(fingerprint) else { return false }
+        guard PhoneIdentity.validFingerprint(fingerprint) else { return false }
         let actual = SHA256.hash(data: certificateData).map { String(format: "%02x", $0) }.joined()
         return actual == fingerprint.lowercased()
     }
@@ -113,5 +97,35 @@ final class PinnedSessionDelegate: NSObject, URLSessionTaskDelegate {
         configuration.timeoutIntervalForResource = resourceTimeout
         configuration.httpMaximumConnectionsPerHost = 4
         return URLSession(configuration: configuration, delegate: PinnedSessionDelegate(fingerprint: fingerprint), delegateQueue: nil)
+    }
+}
+
+/// Learns which certificate answers at an address someone typed. Sends nothing, and the result is
+/// only a hint, exactly like a fingerprint seen in local discovery: pairing must still prove it.
+enum PhoneIdentityProbe {
+    private final class Delegate: NSObject, URLSessionDelegate {
+        private let lock = NSLock()
+        private var seen: String?
+        var fingerprint: String? { lock.lock(); defer { lock.unlock() }; return seen }
+        func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            if let trust = challenge.protectionSpace.serverTrust,
+               let certificate = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first {
+                let hash = SHA256.hash(data: SecCertificateCopyData(certificate) as Data)
+                lock.lock(); seen = hash.map { String(format: "%02x", $0) }.joined(); lock.unlock()
+            }
+            completionHandler(.cancelAuthenticationChallenge, nil)
+        }
+    }
+
+    static func fingerprint(host: String, port: Int) async -> String? {
+        guard let url = PhoneEndpoint.url(scheme: "https", host: host, port: port) else { return nil }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 6
+        let delegate = Delegate()
+        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        _ = try? await session.data(from: url)
+        return delegate.fingerprint
     }
 }

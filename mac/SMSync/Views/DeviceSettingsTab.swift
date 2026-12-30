@@ -2,55 +2,67 @@ import SwiftUI
 
 struct DeviceSettingsTab: View {
     @ObservedObject var viewModel: SyncViewModel
+    @State private var showsHelp = false
     @State private var unpairTarget: SyncViewModel.PairedPhoneSummary?
 
     var body: some View {
         Form {
             StorageStatusView(viewModel: viewModel)
-            Section("Connection") {
-                PhoneConnectionView(viewModel: viewModel)
-            }
-            if viewModel.codesDelayed {
-                Section("Verification Codes") { CodeAccessView(viewModel: viewModel) }
-            }
-            Section("Sync History") {
-                LabeledContent("Last completed sync", value: viewModel.lastSyncDate?.formatted() ?? "Never")
-                LabeledContent("Saved SMS for this phone", value: viewModel.messagesSynced.formatted())
-                Text("Saved messages are available offline. Pausing sync keeps your pairing and history.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            Section("Paired Phone") {
-                if viewModel.pairingUsesFileStorage {
-                    Text("Pairing is saved locally for this development build and will be restored when you reopen SMSync.")
-                        .font(.callout).foregroundStyle(.secondary)
+            Section("Phone") {
+                HStack {
+                    Circle().fill(viewModel.statusColor).frame(width: 8, height: 8).accessibilityHidden(true)
+                    Text(viewModel.statusLine)
+                    Spacer()
+                    if viewModel.pairedDeviceID != nil {
+                        Button(viewModel.canPause ? "Pause" : "Resume") {
+                            if viewModel.canPause { viewModel.pauseSync() } else { viewModel.syncNow() }
+                        }.disabled(!viewModel.canPause && !viewModel.canSync)
+                    }
                 }
                 if let phone = viewModel.pairedPhone {
-                    LabeledContent("Name", value: phone.name)
-                    DisclosureGroup("Connection and identity details") {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Verified pairing identity").font(.caption).foregroundStyle(.secondary)
-                            Text(phone.id).font(.caption.monospaced()).textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        if let host = phone.lastKnownHost {
-                            LabeledContent("Last-known address", value: "\(host) · Port \(phone.port)")
-                        }
+                    if let problem = viewModel.problem, problem.isProblem {
+                        Text(problem.detail).font(.callout).foregroundStyle(.secondary)
                     }
-                    Text("SMSync keeps one active pairing. Saved history from other phones can remain available offline.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Button("Unpair Phone…", role: .destructive) { unpairTarget = phone }
-                        .disabled(!viewModel.canUnpair)
-                    Text("To pair a different phone, unpair this phone first. You can choose to keep its saved history.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    LabeledContent("Messages on this Mac", value: viewModel.messagesSynced.formatted())
+                    LabeledContent("Last complete check", value: viewModel.lastSyncDate?.formatted() ?? "Not yet")
+                    HStack {
+                        Text("Can’t reach your phone?")
+                        Spacer()
+                        Button("Show Help…") { showsHelp = true }
+                            .popover(isPresented: $showsHelp) { PhoneHelpView(viewModel: viewModel) }
+                    }
+                    HStack {
+                        Text("To use a different phone, remove this one first.").font(.callout).foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Remove Phone…", role: .destructive) { unpairTarget = phone }.disabled(!viewModel.canUnpair)
+                    }
                 } else {
-                    Text("No phone is paired with this Mac.")
-                    Button("Set Up Phone…") {
+                    Button("Connect Phone…") {
                         viewModel.beginSetup()
                         MainWindowController.shared.show()
                     }.disabled(viewModel.maintenanceBlocked)
                 }
             }
-
+            if viewModel.codesDelayed {
+                Section("Login Codes") {
+                    Text("Android holds texts with codes back for up to three hours. To get them right away, open SMSync on your phone, tap Login codes, and approve this Mac.")
+                        .font(.callout)
+                }
+            }
+            if let warning = viewModel.contactWarning {
+                Section("Contact Names") { Text(warning).font(.callout) }
+            }
+            if let phone = viewModel.pairedPhone {
+                Section {
+                    DisclosureGroup("Technical details") {
+                        if let host = phone.lastKnownHost { LabeledContent("Address", value: "\(host):\(phone.port)") }
+                        LabeledContent("Phone identity") {
+                            Text(phone.id).font(.caption.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
+                        if viewModel.pairingUsesFileStorage { Text("This development build keeps its connection in a file.").font(.caption) }
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         .unpairConfirmation(viewModel: viewModel, target: $unpairTarget)
@@ -62,18 +74,18 @@ private struct UnpairConfirmation: ViewModifier {
     @Binding var target: SyncViewModel.PairedPhoneSummary?
 
     func body(content: Content) -> some View {
-        content.confirmationDialog("Unpair this phone?", isPresented: Binding(
+        content.confirmationDialog("Remove this phone?", isPresented: Binding(
             get: { target != nil }, set: { if !$0 { target = nil } }
         ), presenting: target) { phone in
-            Button("Unpair and Keep Local Data") {
+            Button("Remove and Keep Messages") {
                 viewModel.unpair(expectedDeviceID: phone.id)
             }
-            Button("Unpair and Delete This Phone’s Data", role: .destructive) {
+            Button("Remove and Delete Its Messages", role: .destructive) {
                 viewModel.unpair(expectedDeviceID: phone.id, deleteLocalData: true)
             }
             Button("Cancel", role: .cancel) {}
         } message: { phone in
-            Text("Revoke this Mac’s access to \(phone.name) (identity \(phone.id.prefix(12))…). The phone must be online. Choose whether to keep its local messages and contact names. Other phones and legacy archives are kept. Recovery copies may contain older data; Clear All Local Data removes those too.")
+            Text("\(phone.name) stops sending texts to this Mac. Your phone must be on this Wi-Fi. You can keep the messages already saved here, or delete them with their contact names. Messages on your phone don’t change.")
         }
     }
 }

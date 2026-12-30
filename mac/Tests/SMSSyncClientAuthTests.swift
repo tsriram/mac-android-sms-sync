@@ -18,8 +18,9 @@ private struct AuthTests {
             ("Protected requests carry authorization", protectedRequests),
             ("Missing credentials fail before networking", missingCredential),
             ("Unauthorized responses request re-pairing", unauthorizedResponse),
-            ("Pairing posts PIN without old credentials", pairingRequest),
-            ("Rejected PIN preserves server error", rejectedPin)
+            ("Pairing posts a proof without old credentials", pairingRequest),
+            ("A phone that was not scanned, or cannot prove itself, is not paired", rejectedPairing),
+            ("Proofs match the Android app", sharedVectors)
         ]
         for (name, test) in tests {
             let configuration = URLSessionConfiguration.ephemeral
@@ -75,7 +76,7 @@ private struct AuthTests {
         client.configureSecurity(fingerprint: token, deviceToken: token)
         StubProtocol.handler = { request in
             try expect(request.httpMethod == "POST", "Pairing must use POST")
-            try expect(request.url?.path == "/api/pair" && request.url?.query == nil, "PIN must not appear in URL")
+            try expect(request.url?.path == "/api/pair" && request.url?.query == nil, "Proof must not appear in URL")
             try expect(request.value(forHTTPHeaderField: "Authorization") == nil, "Pairing sent old credentials")
             try expect(request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded", "Wrong pairing content type")
             let body: Data
@@ -83,21 +84,42 @@ private struct AuthTests {
             else if let stream = request.httpBodyStream {
                 stream.open()
                 defer { stream.close() }
-                var bytes = [UInt8](repeating: 0, count: 64)
+                var bytes = [UInt8](repeating: 0, count: 256)
                 let count = stream.read(&bytes, maxLength: bytes.count)
                 body = Data(bytes.prefix(max(0, count)))
             } else { body = Data() }
-            try expect(String(data: body, encoding: .utf8) == "pin=123456", "Wrong pairing body")
-            return (200, "{\"paired\":true,\"deviceToken\":\"\(token)\"}")
+            let text = String(data: body, encoding: .utf8) ?? ""
+            try expect(text == "nonce=\(offer.nonce)&proof=\(offer.proof(fingerprint: token))", "Wrong pairing body")
+            try expect(!text.contains(offer.code), "The code itself was sent")
+            return (200, "{\"paired\":true,\"deviceToken\":\"\(token)\",\"deviceName\":\"Phone\",\"proof\":\"\(phoneProof)\"}")
         }
-        let response = try await client.initPairing(pin: "123456")
-        try expect(response.paired && response.deviceToken == token, "Pairing response not decoded")
+        let paired = try await client.pair(offer)
+        try expect(paired?.deviceToken == token && paired?.name == "Phone", "Pairing response not decoded")
     }
 
-    static func rejectedPin(_ client: SMSSyncClient) async throws {
-        StubProtocol.handler = { _ in (401, #"{"paired":false,"error":"Invalid pin"}"#) }
-        let response = try await client.initPairing(pin: "123456")
-        try expect(!response.paired && response.error == "Invalid pin", "PIN error not preserved")
+    static let offer = PairingOffer(code: "K7QF2M9XR4TB8WNC", nonce: String(repeating: "1", count: 64))
+    /// For the fingerprint and token used here, both "a" repeated; computed outside both apps.
+    static let phoneProof = "eae6779bd13f80e3ef128ff1a7a8bf48f3af3e8592a5dee7e574d00ac71bf64c"
+
+    static func rejectedPairing(_ client: SMSSyncClient) async throws {
+        StubProtocol.handler = { _ in (401, #"{"paired":false}"#) }
+        try expect(try await client.pair(offer) == nil, "An unscanned phone was treated as paired")
+        for proof in [#""#, #","proof":"""#, ",\"proof\":\"\(String(repeating: "0", count: 64))\""] {
+            StubProtocol.handler = { _ in (200, "{\"paired\":true,\"deviceToken\":\"\(token)\"\(proof)}") }
+            do {
+                _ = try await client.pair(offer)
+                throw TestFailure(description: "Accepted a phone without a valid proof")
+            } catch SMSSyncClient.SyncError.invalidResponse {}
+        }
+    }
+
+    static func sharedVectors(_ client: SMSSyncClient) async throws {
+        let identity = String(repeating: "f", count: 64)
+        try expect(offer.proof(fingerprint: identity) == "2f74ba955015d51a71bb88b72440f2ec1876cbe257893594c67a7f989a74ad71", "Mac proof differs")
+        try expect(offer.accepts(phoneProof: "f5189978e3e9853a46176c7bcfc5f04878ce08b9acac652bce4d756a2aea27dd", fingerprint: identity, token: token), "Phone proof differs")
+        let fresh = PairingOffer()
+        try expect(fresh.code.count == 16 && fresh.nonce.count == 64 && fresh.code != PairingOffer().code, "Malformed code")
+        try expect(offer.qrText == "SMSYNC2:K7QF2M9XR4TB8WNC" && offer.spaced == "K7QF 2M9X R4TB 8WNC", "Code shown differently")
     }
 }
 

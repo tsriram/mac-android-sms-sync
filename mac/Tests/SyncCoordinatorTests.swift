@@ -104,9 +104,7 @@ struct SyncCoordinatorTests {
             }
         }
         let started = Date()
-        model.connectManually(to: "127.0.0.1:\(port)")
-        try await wait("pairing") { model.showPairingSheet }
-        model.completePairing(code: "SMSYNC1:\(fingerprint):123456")
+        try await pair()
         try await wait("the first tenth", 60) { saved() > count / 10 }
         let newest = Int64(count + 1)
         func hasNewest() async throws -> Bool {
@@ -152,13 +150,47 @@ struct SyncCoordinatorTests {
         print("PASS: time, memory and responsiveness limits")
     }
 
+    /// Shows a code, points the Mac at the fake phone, and has the phone "scan" it.
+    static func pair() async throws {
+        model.beginSetup()
+        if model.pairingOffer == nil { model.offerPairing() }
+        try await wait("the setup code") { model.pairingOffer != nil }
+        model.connectManually(to: "127.0.0.1:\(port)")
+        try await phone(["code": model.pairingOffer!.code])
+        try await wait("pairing") { model.pairedDeviceID == fingerprint && model.pairingOffer == nil }
+    }
+
     static func run() async throws {
         try await wait("storage") { database.isReady && !model.maintenanceBlocked }
         try await phone(["add": Array(1...1000)])
+        try await wait("the setup code") { model.showSetup && model.pairingOffer != nil }
+        model.connectManually(to: "127.0.0.1:1")
+        try await wait("the address error") { model.manualAddressError != nil }
+
+        // An unscanned phone is asked again and again, and an impostor's claim is worthless.
         model.connectManually(to: "127.0.0.1:\(port)")
-        try await wait("pairing") { model.showPairingSheet }
-        model.completePairing(code: "SMSYNC1:\(fingerprint):123456")
+        try await wait("questions to the phone") { model.manualAddressError == nil && !model.checkingAddress }
+        try await phone(["impostor": true, "forget": true])
+        try await Task.sleep(nanoseconds: 2_500_000_000)
+        let asked = try await phone(["impostor": false]).requests
+        try check(asked.contains("/api/pair") && asked.allSatisfy { $0 == "/api/pair" }, "Unexpected requests while pairing: \(asked)")
+        try check(model.pairedDeviceID == nil && model.pairingOffer != nil, "Paired with an impostor")
+
+        // Closing the window ends the code; reopening shows a new one.
+        let shown = model.pairingOffer!.code
+        model.stopPairing()
+        try await phone(["code": shown, "forget": true])
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        try check(try await phone([:]).requests.isEmpty, "Kept asking after setup was closed")
+        model.setupShown()
+        try check(model.pairingOffer.map { $0.code != shown } == true, "A closed code was shown again")
+        print("PASS: a phone must prove it scanned the code on screen")
+
+        try await pair()
         try await wait("first import") { live && saved() == 1000 }
+        try check(model.showSetup && model.pairingOffer == nil && model.phoneName == "Fake phone", "Setup did not move on")
+        try check(model.phoneTotal == 1000 && model.importProgress == nil && model.problem == nil, "Wrong import progress")
+        model.leaveSetup()
         print("PASS: pairing and first import")
 
         // Let the checks triggered by connecting settle, then watch for unprompted activity.
@@ -202,6 +234,16 @@ struct SyncCoordinatorTests {
         try await wait("the notice to clear") { !model.codesDelayed }
         print("PASS: code delay notice follows the phone")
 
+        // The phone removes this Mac: messages stay, and one scan connects it again.
+        try await phone(["revoked": true, "changed": true, "hint": true])
+        try await wait("the removal") { model.removedByPhone }
+        try check(model.pairedDeviceID == nil && model.problem?.fix == .connect, "No way back after the phone removed this Mac")
+        try check(saved() == 1001, "Messages were lost with the pairing")
+        try await pair()
+        try await wait("the renewed connection") { live && !model.removedByPhone && model.problem == nil }
+        model.leaveSetup()
+        print("PASS: a Mac removed on the phone can connect again")
+
         try check(database.conversations.count == 7, "Expected one conversation per sender")
         try check(database.alertBaseline(deviceID: fingerprint) != nil, "Alerts need a completed import")
         try await phone(["region": "US", "changed": true, "hint": true])
@@ -224,8 +266,10 @@ struct SyncCoordinatorTests {
         try await phone(["stop": true])
         try await wait("the lost phone", 20) { if case .recovering = model.connectionState { return true }; return false }
         try check(model.repairCandidate == nil, "An unreachable phone is not a changed phone")
+        try check(model.problem == nil, "One failed attempt is not worth a warning")
         // Fail a few times so the next retry is far away.
         try await Task.sleep(nanoseconds: 7_000_000_000)
+        try check(model.problem?.fix == .help, "A phone that stays away needs a notice")
         try await phone(["start": "phone"])
         let returned = Date()
         model.phonesDiscovered([.init(name: "Fake phone", hostName: "127.0.0.1", port: port,
@@ -238,6 +282,12 @@ struct SyncCoordinatorTests {
         try await phone(["stop": true, "start": "replacement"])
         try await wait("the changed phone", 20) { model.repairCandidate != nil }
         try check(model.pairedDeviceID == fingerprint, "A changed phone must not discard the saved pairing")
+        try check(model.problem?.fix == .connect, "A changed phone needs a way to connect again")
+        model.pairAgain()
+        try check(model.pairingOffer != nil && model.pairedDeviceID == fingerprint, "Offering a new code dropped the saved pairing")
+        model.stopPairing()
+        try check(model.pairedDeviceID == fingerprint, "Backing out dropped the saved pairing")
+        model.leaveSetup()
         print("PASS: a changed phone offers pairing again and keeps the old pairing")
 
         try await phone(["stop": true])

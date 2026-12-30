@@ -15,7 +15,7 @@ struct CopyOTPButton: View {
             copyRevision += 1
         } label: {
             VStack(alignment: .leading, spacing: 9) {
-                Text("VERIFICATION CODE")
+                Text("LOGIN CODE")
                     .font(.caption.bold()).tracking(1.2).foregroundStyle(.secondary)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 20) { code; Spacer(minLength: 8); copyLabel }

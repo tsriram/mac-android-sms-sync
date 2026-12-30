@@ -15,8 +15,10 @@ final class CompanionAdvertiser: NSObject, ObservableObject {
     private var manager: CBPeripheralManager?
     private var expiry: Task<Void, Never>?
 
-    /// Creating the manager can show the system Bluetooth prompt, so only call this from a user action.
+    /// Creating the manager can show the system Bluetooth prompt, so only call this while setup or approval is on screen.
     func start() {
+        // Unbundled test builds have no reason text, and macOS ends an app that asks without one.
+        guard Bundle.main.object(forInfoDictionaryKey: "NSBluetoothAlwaysUsageDescription") != nil else { return }
         stop()
         state = .starting
         manager = CBPeripheralManager(delegate: self, queue: .main)
@@ -43,16 +45,16 @@ final class CompanionAdvertiser: NSObject, ObservableObject {
             // A short name fits beside the 128-bit service identifier.
             manager.startAdvertising([CBAdvertisementDataServiceUUIDsKey: [Self.service],
                                       CBAdvertisementDataLocalNameKey: "SMSync Mac"])
-        case .poweredOff: fail("Bluetooth is off. Turn it on, then try again.")
-        case .unauthorized: fail("SMSync isn’t allowed to use Bluetooth. Allow it in System Settings > Privacy & Security > Bluetooth, then try again.")
-        case .unsupported: fail("This Mac can’t be found over Bluetooth, so codes stay delayed.")
+        case .poweredOff: fail("Bluetooth is off on this Mac. Turn it on, then approve this Mac on your phone again.")
+        case .unauthorized: fail("SMSync may not use Bluetooth. In System Settings, open Privacy & Security, then Bluetooth, and turn on SMSync. Then approve this Mac on your phone again.")
+        case .unsupported: fail("Your phone can’t find this Mac over Bluetooth, so login codes arrive late.")
         default: break // Resetting or not yet known; another callback follows.
         }
     }
 
     private func started(_ id: ObjectIdentifier, succeeded: Bool) {
         guard let manager, ObjectIdentifier(manager) == id else { return }
-        guard succeeded else { return fail("Could not make this Mac visible over Bluetooth. Try again.") }
+        guard succeeded else { return fail("Your phone couldn’t find this Mac over Bluetooth. Approve this Mac on your phone again.") }
         state = .visible
         expiry = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.visibleFor * 1_000_000_000)

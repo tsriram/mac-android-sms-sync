@@ -8,6 +8,7 @@ enum ReaderTheme {
     static let surface = adaptive(0xFFFFFF, 0x26302C)
     static let selection = adaptive(0xDCE9DF, 0x31483D)
     static let accentWash = adaptive(0xEAF3EC, 0x30463A)
+    static let attentionWash = adaptive(0xFCEFD9, 0x4A3A22)
     static let outgoing = Color(red: 0.09, green: 0.34, blue: 0.27)
     static let border = Color(nsColor: .separatorColor)
     static let corner: CGFloat = 16

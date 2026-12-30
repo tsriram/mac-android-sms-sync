@@ -46,7 +46,7 @@ struct NotificationSettingsTab: View {
                     .font(.caption).foregroundStyle(.secondary)
                 Button("Clear SMSync Notifications") { notifications.clearNotifications() }
                     .disabled(!notifications.available)
-                Text("Disabling alerts or pausing sync also clears SMSync alerts. Saved messages and pairing are unchanged. Use Storage settings to remove local data.")
+                Text("Turning alerts off, or pausing SMSync, also clears its current alerts. Your messages stay.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

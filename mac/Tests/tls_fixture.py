@@ -1,6 +1,7 @@
 """Loopback-only HTTPS/WSS fixture. Events contain paths only, never credentials."""
 import base64
 import hashlib
+import hmac
 import http.server
 import json
 from pathlib import Path
@@ -10,6 +11,13 @@ import time
 
 root = Path(sys.argv[1])
 (root / "events").write_text("")
+
+def sign(code, *parts):
+    """The same proof the phone and Mac compute; see PairingOffer in either app."""
+    return hmac.new(code.encode(), ("SMSync pairing 2\n" + "\n".join(parts)).encode(), hashlib.sha256).hexdigest()
+
+CODE = "K7QF2M9XR4TB8WNC"
+
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -32,11 +40,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def authorized(self):
         return self.headers.get("Authorization") == "Bearer " + "a" * 64
 
+    def proven(self, form):
+        return form[70:77] == "&proof=" and form[77:] == sign(CODE, "mac", identity, form[6:70])
+
     def do_POST(self):
         self.event()
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-        if self.path == "/api/pair" and body == b"pin=123456":
-            self.response(200, {"paired": True, "deviceToken": "a" * 64})
+        if self.path == "/api/pair" and self.proven(body.decode()):
+            nonce = body.decode()[6:70]
+            self.response(200, {"paired": True, "deviceToken": "a" * 64, "deviceName": "TLS fixture",
+                                "proof": sign(CODE, "phone", identity, nonce, "a" * 64)})
         elif self.path == "/api/unpair" and self.authorized():
             self.response(200, {"revoked": True})
         else:
@@ -73,6 +86,7 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
 context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 context.minimum_version = ssl.TLSVersion.TLSv1_2
 context.set_ecdh_curve("prime256v1")
+identity = hashlib.sha256((root / "cert.der").read_bytes()).hexdigest()
 context.load_cert_chain(root / "cert.pem", root / "key.pem")
 server.socket = context.wrap_socket(server.socket, server_side=True)
 (root / "port").write_text(str(server.server_port))

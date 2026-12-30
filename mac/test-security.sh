@@ -29,6 +29,7 @@ xcrun swiftc -parse-as-library \
     SMSync/Services/PhoneEndpoint.swift \
     SMSync/Services/SecureConnection.swift \
     SMSync/Services/PairingCredentialStore.swift \
+    SMSync/Services/PairingOffer.swift \
     SMSync/Services/PairingManager.swift \
     SMSync/Services/FilePairingStore.swift \
     SMSync/Services/PairingStoreFactory.swift \

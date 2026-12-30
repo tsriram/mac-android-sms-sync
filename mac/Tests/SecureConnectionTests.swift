@@ -20,13 +20,6 @@ private struct SecurityTests {
         let fingerprint = CommandLine.arguments[2]
         let eventsURL = URL(fileURLWithPath: CommandLine.arguments[3])
         let token = String(repeating: "a", count: 64)
-        let code = try PairingCode("SMSYNC1:\(fingerprint.uppercased()):123456\n")
-        try check(code.fingerprint == fingerprint && code.pin == "123456", "Pairing code changed identity")
-        for invalid in ["123456", "SMSYNC1:1234:123456", "SMSYNC1:\(fingerprint):１２３４５６", "SMSYNC2:\(fingerprint):123456"] {
-            try check((try? PairingCode(invalid)) == nil, "Accepted malformed pairing code")
-        }
-        print("PASS: complete out-of-band identity required")
-
         let defaultsName = "com.smsync.test.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: defaultsName)!
         defer { defaults.removePersistentDomain(forName: defaultsName) }
@@ -70,8 +63,12 @@ private struct SecurityTests {
         defer { client.cancel() }
         client.configure(host: "127.0.0.1", port: port)
         client.configureSecurity(fingerprint: fingerprint, deviceToken: nil)
-        let paired = try await client.initPairing(pin: "123456")
-        try check(paired.paired && paired.deviceToken == token, "TLS pairing failed")
+        let nonce = String(repeating: "1", count: 64)
+        try check(try await client.pair(PairingOffer(code: "0000000000000000", nonce: nonce)) == nil, "Wrong code accepted")
+        let paired = try await client.pair(PairingOffer(code: "K7QF2M9XR4TB8WNC", nonce: nonce))
+        try check(paired?.deviceToken == token, "TLS pairing failed")
+        try check(await PhoneIdentityProbe.fingerprint(host: "127.0.0.1", port: port) == fingerprint, "Probe misread the certificate")
+        try check(await PhoneIdentityProbe.fingerprint(host: "127.0.0.1", port: 1) == nil, "Probe invented an identity")
         client.configureSecurity(fingerprint: fingerprint, deviceToken: token)
         let info = try await client.fetchDeviceInfo()
         try check(info.deviceName == "TLS fixture", "Pinned TLS request failed")

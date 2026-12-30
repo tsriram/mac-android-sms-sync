@@ -22,7 +22,7 @@ final class MainWindowController {
         window = candidate
         closeObservation = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: candidate)
             .sink { _ in
-                if SyncViewModel.shared.showPairingSheet { SyncViewModel.shared.cancelPairing() }
+                SyncViewModel.shared.stopPairing() // The code must not stay valid out of sight.
             }
         candidate.isReleasedWhenClosed = false
         candidate.contentMinSize = NSSize(width: 800, height: 540)
@@ -56,6 +56,7 @@ final class MainWindowController {
             created.center()
             register(created)
         }
+        SyncViewModel.shared.setupShown()
         window?.deminiaturize(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

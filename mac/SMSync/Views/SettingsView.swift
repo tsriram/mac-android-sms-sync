@@ -10,7 +10,7 @@ struct SettingsView: View {
                 .tabItem { Label("General", systemImage: "gearshape") }
 
             DeviceSettingsTab(viewModel: viewModel)
-                .tabItem { Label("Phone & Sync", systemImage: "iphone") }
+                .tabItem { Label("Phone", systemImage: "iphone") }
 
             NotificationSettingsTab()
                 .tabItem { Label("Notifications & Privacy", systemImage: "hand.raised") }
@@ -32,6 +32,7 @@ struct SettingsView: View {
 }
 
 struct GeneralSettingsTab: View {
+    @AppStorage("menuBarUnread") private var showsCount = true
     @ObservedObject private var loginItem = LoginItemManager.shared
 
     private var status: String {
@@ -47,6 +48,7 @@ struct GeneralSettingsTab: View {
 
     var body: some View {
         Form {
+            Section("Menu Bar") { Toggle("Show how many texts are unread", isOn: $showsCount) }
             Section("Startup") {
                 Toggle("Launch SMSync at login", isOn: Binding(
                     get: { loginItem.requested }, set: loginItem.setEnabled

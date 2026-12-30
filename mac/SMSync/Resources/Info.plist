@@ -23,11 +23,9 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Lets your Android phone find this Mac once, so Android stops delaying texts with verification codes. Messages are never sent over Bluetooth.</string>
-	<key>NSCameraUsageDescription</key>
-	<string>Scan the pairing QR code displayed on your Android phone. Camera images are processed on this Mac and are not saved.</string>
+	<string>Lets your phone find this Mac once, so login codes arrive right away. Texts never travel over Bluetooth.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>SMSync discovers and connects to your Android phone over the local network to sync SMS messages.</string>
+	<string>SMSync finds your Android phone on your Wi-Fi and copies its texts to this Mac.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_smsync._tcp</string>

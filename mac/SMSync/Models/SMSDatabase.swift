@@ -381,7 +381,7 @@ class SMSDatabase: ObservableObject {
     }
 
     func checkpoint(for deviceID: String, session: SyncSession) async throws -> Checkpoint? {
-        guard PairingCode.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
+        guard PhoneIdentity.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
         let context = try writer()
         return try await storageOperation(session: session) {
             try await context.perform {
@@ -408,7 +408,7 @@ class SMSDatabase: ObservableObject {
     /// The range, upserts, deletions, and cursor are committed together, or all rolled back.
     @discardableResult
     func applySyncPage(_ page: SMSSyncClient.SyncPage, deviceID: String, session: SyncSession, previewOnly: Bool = false, notifyAfter: Date? = nil, removal: RemovalPolicy = .ask, keepMissingAfter: Date? = nil) async throws -> Arrivals {
-        guard PairingCode.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
+        guard PhoneIdentity.validFingerprint(deviceID) else { throw SMSSyncClient.SyncError.invalidResponse }
         let context = try writer()
         let result: (affected: Set<String>, arrivals: Arrivals) = try await storageOperation(session: session) {
             try await context.perform {

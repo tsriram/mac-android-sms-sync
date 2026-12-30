@@ -1,173 +1,179 @@
+import CoreImage.CIFilterBuiltins
 import SwiftUI
 
+/// Setup is two screens: show a code, then finish on the phone. Both move on by themselves.
 struct OnboardingView: View {
     @ObservedObject var viewModel: SyncViewModel
     @ObservedObject private var database = SMSDatabase.shared
-    @State private var address = ""
-
-    private var savedCount: Int {
-        database.conversations.filter { $0.deviceID == viewModel.pairedDeviceID }
-            .reduce(0) { $0 + $1.messageCount }
-    }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                ScrollView { SetupWelcomePanel() }
-                    .frame(width: 280)
-                    .background(ReaderTheme.outgoing)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        Text(stepLabel).font(.callout).foregroundStyle(.secondary)
-                        Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-                        StorageStatusView(viewModel: viewModel)
-                        PairingSuccessView(viewModel: viewModel)
-                        if viewModel.pairedDeviceID != nil {
-                            importStatus
-                        } else if viewModel.setupSearchStarted {
-                            phoneSelection
-                        } else {
-                            introduction
-                        }
-                    }
-                    .frame(maxWidth: 640, alignment: .leading)
-                    .padding(32)
-                    .frame(maxWidth: .infinity)
-                }
-                .background(ReaderTheme.canvas)
+            StorageStatusView(viewModel: viewModel).padding(.horizontal, 24)
+            Group {
+                if viewModel.pairedDeviceID != nil && viewModel.pairingOffer == nil { SetupFinishView(viewModel: viewModel) }
+                else { SetupCodeView(viewModel: viewModel) }
             }
-            Divider()
-            HStack {
-                Text("Saved messages are available without your phone.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Button(database.conversations.isEmpty ? "Set Up Later" : "Read Saved Messages Offline") {
-                    viewModel.leaveSetup(pauseSync: true)
-                }
-                .disabled(viewModel.isClearingHistory || viewModel.isRevokingAccess)
-            }.padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minWidth: 800, minHeight: 540)
-        .background(ReaderTheme.surface)
+        .background(ReaderTheme.canvas)
         .tint(ReaderTheme.accent)
+        .onAppear { viewModel.setupShown() }
+        .onChange(of: database.isReady) { if $0 { viewModel.setupShown() } }
     }
+}
 
-    private var title: String {
-        if viewModel.pairedDeviceID != nil {
-            return viewModel.lastSyncDate == nil ? "Bring your messages to your Mac" : "Your saved history is ready"
-        }
-        return viewModel.setupSearchStarted ? "Choose your Android phone" : "Prepare your Android phone"
-    }
+private struct SetupCodeView: View {
+    @ObservedObject var viewModel: SyncViewModel
+    @ObservedObject private var database = SMSDatabase.shared
+    @State private var showsHelp = false
+    @State private var showsPhoneApp = false
 
-    private var stepLabel: String {
-        if viewModel.pairedDeviceID != nil { return "Step 4 of 4 · Import messages" }
-        if viewModel.showPairingSheet { return "Step 3 of 4 · Verify your phone" }
-        return viewModel.setupSearchStarted ? "Step 2 of 4 · Find your phone" : "Step 1 of 4 · Get ready"
-    }
-
-    private var introduction: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Read your SMS and copy verification codes on your Mac over an encrypted local connection.")
-                .font(.title3).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 16) {
-                Label("Open SMSync on Android and allow SMS access.", systemImage: "iphone")
-                Label("Connect your phone and Mac to the same Wi-Fi.", systemImage: "wifi")
-                Label("Tap Start sync on your phone.", systemImage: "arrow.triangle.2.circlepath")
-            }
-            .font(.body)
-            Text("Contact names and status notifications are optional. Allow Local Network access on your Mac if prompted.")
-                .font(.callout).foregroundStyle(.secondary)
-            Button("Find My Phone") { viewModel.findSetupPhone() }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(!viewModel.canSync)
-            Divider()
-            Text("SMS only · Reply from your phone. MMS and RCS aren’t supported.")
-                .font(.callout).foregroundStyle(.secondary)
-            Text("Saved messages and contact names stay on this Mac until you remove them in Settings → Storage.")
-                .font(.callout).foregroundStyle(.secondary)
-        }
-    }
-
-    private var phoneSelection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Keep SMSync running on your phone. Choose it below; next, you’ll verify it with the pairing code shown on that phone.")
-            Text("Nearby names are not proof of identity. The pairing code verifies the phone you choose.")
-                .font(.callout).foregroundStyle(.secondary)
-            status
-            if viewModel.discoveredPhones.isEmpty {
-                Label("No phone found yet", systemImage: "wifi")
-                Text("Check that sync is started on Android. Guest Wi-Fi or a VPN can block discovery. Check SMSync’s Local Network access in System Settings if available, or enter the address shown on your phone below.")
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(viewModel.discoveredPhones) { phone in
-                    Button { viewModel.selectPhone(phone) } label: {
-                        HStack {
-                            Image(systemName: "iphone")
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(phone.name).font(.headline)
-                                Text("\(phone.hostName) · Port \(phone.port)").font(.callout).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Text("Choose")
-                        }.padding(10).contentShape(Rectangle())
+    var body: some View {
+        GeometryReader { space in ScrollView {
+            HStack(spacing: 56) {
+                VStack(alignment: .leading, spacing: 24) {
+                    Text("Connect your Android phone").font(.system(size: 32, weight: .bold))
+                        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+                    step(1, "Open SMSync on your phone and allow access to your texts.")
+                    step(2, "Point your phone at this code.")
+                    Label("Both need to be on the same Wi-Fi.", systemImage: "wifi").foregroundStyle(.secondary)
+                    if let problem = viewModel.networkNotice ?? viewModel.pairingError {
+                        Text(problem).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(!viewModel.canSync)
+                    HStack(spacing: 20) {
+                        Button("Having trouble?") { showsHelp = true }
+                            .popover(isPresented: $showsHelp) { PhoneHelpView(viewModel: viewModel, connecting: true) }
+                        Button("I don’t have the phone app") { showsPhoneApp = true }
+                            .popover(isPresented: $showsPhoneApp) {
+                                Text("SMSync for Android isn’t in Google Play yet. Install the SMSync app file on your phone, then open it.")
+                                    .frame(width: 260).padding(18)
+                            }
+                        Button(database.conversations.isEmpty ? "Later" : "Read Saved Messages") { viewModel.leaveSetup() }
+                    }
+                    .buttonStyle(.link)
+                }
+                .frame(maxWidth: 380, alignment: .leading)
+                VStack(spacing: 16) {
+                    if let offer = viewModel.pairingOffer {
+                        QRCode(text: offer.qrText).frame(width: 220, height: 220).padding(26)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 24))
+                            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(ReaderTheme.border, lineWidth: 0.5))
+                            .accessibilityLabel("Setup code. Scan it with SMSync on your phone, or type the code below.")
+                        VStack(spacing: 4) {
+                            Text("Can’t scan? Type this on your phone").font(.callout).foregroundStyle(.secondary)
+                            Text(offer.spaced).font(.title3.bold().monospaced()).textSelection(.enabled)
+                                .accessibilityLabel(offer.code.map(String.init).joined(separator: " "))
+                        }
+                    } else {
+                        ProgressView().frame(width: 272, height: 272)
+                    }
                 }
             }
-            Button("Search Again") { viewModel.findSetupPhone() }.disabled(!viewModel.canSync)
-            DisclosureGroup("Connect with an address") {
-                VStack(alignment: .leading, spacing: 8) {
-                    TextField("Phone address or hostname", text: $address).textFieldStyle(.roundedBorder)
-                        .onSubmit { connectManually() }
-                    Text("Use the address shown by SMSync on Android, such as phone.local:8484 or [IPv6]:8484.")
-                        .font(.callout).foregroundStyle(.secondary)
-                    if let error = viewModel.manualAddressError { Text(error).foregroundStyle(.red) }
-                    Button("Connect") { connectManually() }.disabled(address.isEmpty || !viewModel.canSync)
-                }.padding(.top, 8)
-            }
+            .padding(40)
+            .frame(maxWidth: .infinity, minHeight: space.size.height)
+        } }
+    }
+
+    private func step(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 14) {
+            Text("\(number)").font(.callout.bold()).foregroundStyle(ReaderTheme.accent)
+                .frame(width: 28, height: 28).background(ReaderTheme.accentWash, in: Circle())
+            Text(text).font(.title3).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct QRCode: View {
+    let text: String
+    var body: some View {
+        if let image = Self.image(text) {
+            Image(nsImage: image).interpolation(.none).resizable().scaledToFit()
         }
     }
 
-    private func connectManually() {
-        guard viewModel.canSync else { return }
-        viewModel.connectManually(to: address)
+    private static func image(_ text: String) -> NSImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let image = NSImage(size: output.extent.size)
+        image.addRepresentation(NSCIImageRep(ciImage: output))
+        return image
+    }
+}
+
+private struct SetupFinishView: View {
+    @ObservedObject var viewModel: SyncViewModel
+    @ObservedObject private var advertiser: CompanionAdvertiser
+    /// Stays in the list, checked off, once the phone approved this Mac.
+    @State private var askedForCodes = false
+
+    init(viewModel: SyncViewModel) {
+        self.viewModel = viewModel
+        self.advertiser = viewModel.companionAdvertiser
     }
 
-    private var importStatus: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let name = viewModel.deviceName { Label(name, systemImage: "iphone").font(.headline) }
-            status
-            if viewModel.isSyncInProgress {
-                ProgressView().progressViewStyle(.linear)
-                Text("\(viewModel.syncProgress.formatted()) messages checked this pass. Recent messages may appear before the full history finishes.")
-            }
-            Text("\(savedCount.formatted()) messages saved for this phone").font(.headline)
-            if let completed = viewModel.lastSyncDate {
-                Text("Last completed sync: \(completed.formatted())").foregroundStyle(.secondary)
-                if savedCount == 0 {
-                    Text("No SMS messages were found in the completed sync. Messages from RCS chats and MMS messages (including attachments) are not included.")
+    private var copied: Bool { viewModel.lastSyncDate != nil }
+
+    var body: some View {
+        VStack(spacing: 28) {
+            Text(viewModel.codesDelayed ? "Finish on your phone" : copied ? "You’re all set" : "Your phone is connected")
+                .font(.system(size: 32, weight: .bold)).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 22) {
+                item(true, "Connected to \(viewModel.phoneName)", "Your phone and Mac find each other by themselves from now on.")
+                if viewModel.codesDelayed || askedForCodes {
+                    item(!viewModel.codesDelayed, viewModel.codesDelayed ? "Approve login codes" : "Login codes arrive right away", codesDetail)
                 }
-            } else {
-                Text("Keep both devices on the same Wi-Fi for the first sync. You can read saved messages now and resume an interrupted import later.")
-                    .foregroundStyle(.secondary)
+                item(copied, copied ? "Messages copied" : "Copying your messages", copyDetail) {
+                    if !copied {
+                        ProgressView(value: viewModel.importProgress ?? 0).progressViewStyle(.linear).padding(.top, 6)
+                            .accessibilityLabel("Messages copied")
+                    }
+                }
             }
-            HStack {
-                Button("Open Messages") { viewModel.leaveSetup(pauseSync: false) }
-                    .buttonStyle(.borderedProminent)
-                Button("Sync Now") { viewModel.syncNow() }.disabled(!viewModel.canSync)
-            }
+            .padding(28)
+            .frame(width: 540, alignment: .leading)
+            .background(ReaderTheme.surface, in: RoundedRectangle(cornerRadius: 24))
+            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(ReaderTheme.border, lineWidth: 0.5))
+            ProblemBanner(viewModel: viewModel).frame(width: 540).clipShape(RoundedRectangle(cornerRadius: 14))
+            Button { viewModel.leaveSetup() } label: { Text("Read My Messages").font(.headline).padding(.horizontal, 12).padding(.vertical, 5) }
+                .buttonStyle(.borderedProminent).tint(ReaderTheme.outgoing).controlSize(.large)
+                .keyboardShortcut(.defaultAction)
         }
+        .padding(24)
+        .onChange(of: viewModel.codesDelayed) { if $0 { askedForCodes = true } }
+        .onAppear { if viewModel.codesDelayed { askedForCodes = true } }
     }
 
-    private var status: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(viewModel.statusTitle, systemImage: "antenna.radiowaves.left.and.right")
-                .font(.headline)
-            Text(viewModel.connectionStateMessage).foregroundStyle(.secondary)
-            if let notice = viewModel.networkNotice { Text(notice).font(.callout).foregroundStyle(.secondary) }
-            if let warning = viewModel.contactWarning { Text(warning).font(.callout).foregroundStyle(.secondary) }
+    private var codesDetail: String {
+        guard viewModel.codesDelayed else { return "You only had to do this once." }
+        if case .failed(let message) = advertiser.state { return message }
+        return "On your phone, tap Approve. If macOS asks about Bluetooth, choose Allow."
+    }
+
+    private var copyDetail: String {
+        if copied {
+            return viewModel.messagesSynced == 0 ? "No SMS found on your phone. Picture messages and RCS chats aren’t included."
+                : "\(viewModel.messagesSynced.formatted()) messages are saved on this Mac."
         }
+        guard let progress = viewModel.importProgress, let total = viewModel.phoneTotal else { return "This starts in a moment." }
+        return "\(Int(Double(total) * progress).formatted()) of \(total.formatted()). Your newest messages are ready to read now."
+    }
+
+    private func item(_ done: Bool, _ title: String, _ detail: String) -> some View { item(done, title, detail) { EmptyView() } }
+
+    private func item<More: View>(_ done: Bool, _ title: String, _ detail: String, @ViewBuilder more: () -> More) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.system(size: 26))
+                .foregroundStyle(ReaderTheme.accent).accessibilityLabel(done ? "Done" : "To do")
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline)
+                Text(detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                more()
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }

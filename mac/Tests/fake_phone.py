@@ -5,6 +5,7 @@ Serves the phone's HTTPS/WSS protocol on one port and a plain test-control endpo
 import base64
 import bisect
 import hashlib
+import hmac
 import http.server
 import json
 from pathlib import Path
@@ -21,10 +22,17 @@ root = Path(sys.argv[1])
 TOKEN = "a" * 64
 lock = threading.RLock()
 messages = {}
-state = {"revision": 0, "delay": 0.0, "codesDelayed": False, "region": None, "macName": None, "senders": 0}
+state = {"revision": 0, "delay": 0.0, "codesDelayed": False, "region": None, "macName": None, "senders": 0,
+         "code": None, "impostor": False, "revoked": False, "approvingCodes": False}
 requests = []
 sockets = set()
 phone = None
+identity = None
+
+
+def sign(code, *parts):
+    """The same proof the phone and Mac compute; see PairingOffer in either app."""
+    return hmac.new(code.encode(), ("SMSync pairing 2\n" + "\n".join(parts)).encode(), hashlib.sha256).hexdigest()
 
 
 def digest():
@@ -66,16 +74,23 @@ class Phone(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         requests.append(self.path)
-        if self.path == "/api/pair" and body == b"pin=123456":
+        if self.path == "/api/pair":
+            form = {k: v[0] for k, v in parse_qs(body.decode()).items()}
+            if state["impostor"]:  # Claims success without knowing the code.
+                return self.reply(200, {"paired": True, "deviceToken": TOKEN, "proof": "0" * 64, "deviceName": "Impostor"})
+            if not state["code"] or form["proof"] != sign(state["code"], "mac", identity, form["nonce"]):
+                return self.reply(401, {"paired": False})
             state["macName"] = unquote(self.headers.get("X-SMSync-Mac-Name", ""))
-            self.reply(200, {"paired": True, "deviceToken": TOKEN})
+            state["revoked"] = False
+            self.reply(200, {"paired": True, "deviceToken": TOKEN, "deviceName": "Fake phone",
+                             "proof": sign(state["code"], "phone", identity, form["nonce"], TOKEN)})
         elif self.path == "/api/unpair" and self.authorized():
             self.reply(200, {"revoked": True})
         else:
-            self.reply(401, {"paired": False, "error": "Invalid pin"})
+            self.reply(401, {"error": "Unauthorized"})
 
     def authorized(self):
-        return self.headers.get("Authorization") == "Bearer " + TOKEN
+        return not state["revoked"] and self.headers.get("Authorization") == "Bearer " + TOKEN
 
     def do_GET(self):
         parts = urlsplit(self.path)
@@ -89,6 +104,8 @@ class Phone(http.server.BaseHTTPRequestHandler):
             if parts.path == "/api/info":
                 info = {"deviceName": "Fake phone", "version": "2.0", "syncProtocol": 2, "recentPreview": True,
                         "historyRevision": f"fake:{state['revision']}", "codesDelayed": state["codesDelayed"]}
+                if state["approvingCodes"]:
+                    info["approvingCodes"] = True
                 if state["region"]:
                     info["numberRegion"] = state["region"]
                 if not query.get("light"):
@@ -163,13 +180,15 @@ class Server(http.server.ThreadingHTTPServer):
         pass  # Dropped connections are part of the scenarios.
 
 
-def start(port=0, identity="phone"):
-    global phone
+def start(port=0, name="phone"):
+    global phone, identity
     server = Server(("127.0.0.1", port), Phone)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
     context.set_ecdh_curve("prime256v1")
-    context.load_cert_chain(root / f"{identity}.pem", root / f"{identity}.key")
+    context.load_cert_chain(root / f"{name}.pem", root / f"{name}.key")
+    pem = (root / f"{name}.pem").read_text()
+    identity = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
     server.socket = context.wrap_socket(server.socket, server_side=True)
     phone = server
     threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
@@ -204,7 +223,7 @@ class Control(http.server.BaseHTTPRequestHandler):
                 messages.pop(i, None)
             if command.get("clear"):
                 messages.clear()
-            for key in ("delay", "codesDelayed", "region"):
+            for key in ("delay", "codesDelayed", "region", "code", "impostor", "revoked", "approvingCodes"):
                 if key in command:
                     state[key] = command[key]
             if command.get("changed"):

@@ -12,13 +12,13 @@ struct StorageSettingsTab: View {
                 Text("Your saved messages and contact names remain available when your phone is offline.")
                     .foregroundStyle(.secondary)
                 Button("Manage Data by Phone…") { showLocalData = true }
-                Text("Remove one phone’s saved messages and contacts without changing pairing or the messages on your phone.")
+                Text("Delete one phone’s saved messages and contact names from this Mac. Messages on the phone don’t change.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             Section("Clear Local History") {
                 Button("Clear All Local Data…", role: .destructive) { confirmClear = true }
                     .disabled(!viewModel.canManageLocalData)
-                Text("Removes all saved messages, contacts, legacy archives, and recovery copies from this Mac. Pairing is kept and sync pauses.")
+                Text("Removes all saved messages, contacts, legacy archives, and recovery copies from this Mac. Your phone stays connected to this Mac, and SMSync pauses.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }

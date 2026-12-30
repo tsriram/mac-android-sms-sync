@@ -37,7 +37,7 @@ struct LocalDataView: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("Remove saved data for a phone without changing its pairing or the messages on the phone. Sync pauses after deletion.")
+            Text("Delete one phone’s saved messages from this Mac. Messages on the phone don’t change, and SMSync pauses afterwards.")
                 .foregroundStyle(.secondary)
             MaintenanceStatusView(viewModel: viewModel)
             if phones.isEmpty {
@@ -101,7 +101,7 @@ struct MaintenanceStatusView: View {
                 if viewModel.pendingMaintenance?.phase == .revoke {
                     HStack {
                         Button("Forget Anyway…", role: .destructive) { confirmForget = true }
-                        Button("Keep Pairing") { viewModel.cancelUnpair() }
+                        Button("Keep Phone") { viewModel.cancelUnpair() }
                     }
                     .disabled(viewModel.isRevokingAccess)
                     DisclosureGroup("Phone address changed?") {

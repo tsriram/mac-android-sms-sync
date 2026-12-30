@@ -51,6 +51,7 @@ struct MainWindowView: View {
                     }), searchText: $query, pairedDeviceID: viewModel.pairedDeviceID)
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { PhoneFooter(viewModel: viewModel) }
             .toolbar {
                 ToolbarItem {
                     Button {
@@ -78,9 +79,6 @@ struct MainWindowView: View {
                         .frame(width: 120, alignment: .leading)
                         .help(senderName)
                 }
-                ToolbarItem(id: "phoneStatus") {
-                    PhoneToolbarStatus(viewModel: viewModel).frame(width: 100)
-                }
                 ToolbarItem(id: "settings") { AppSettingsButton() }
                 ToolbarItem(id: "conversationDetails") {
                     Button { showDetails.toggle() } label: {
@@ -103,13 +101,19 @@ struct MainWindowView: View {
         .safeAreaInset(edge: .top) {
             VStack(spacing: 0) {
                 StorageStatusView(viewModel: viewModel).padding(.horizontal)
-                PairingSuccessView(viewModel: viewModel).padding(.horizontal)
-                ConnectionAttentionView(viewModel: viewModel)
+                ProblemBanner(viewModel: viewModel)
             }
         }
         .navigationTitle("")
 
         .onChange(of: selectedThreadHash) { _ in showDetails = false }
+        .onReceive(viewModel.$requestedConversation.compactMap { $0 }) { thread in
+            query = ""
+            selectedThreadHash = thread
+            searchTarget = nil
+            searchNavigation = UUID()
+            DispatchQueue.main.async { viewModel.requestedConversation = nil }
+        }
         .onDisappear { markReadTask?.cancel(); markReadTask = nil }
         .alert("Could Not Mark Read", isPresented: Binding(get: { readError != nil }, set: { if !$0 { readError = nil } })) {
             Button("OK") { readError = nil }
@@ -164,20 +168,22 @@ struct EmptyConversationView: View {
     let hasConversations: Bool
 
     private var title: String {
-        if database.storageError != nil { return "Saved history needs attention" }
-        if !database.isReady { return "Opening saved history" }
+        if database.storageError != nil { return "Saved messages need attention" }
+        if !database.isReady { return "Opening your messages…" }
         if hasConversations { return "Choose a conversation" }
-        if viewModel.isSyncInProgress { return "Fetching your messages" }
-        return "No saved messages yet"
+        if viewModel.pairedDeviceID == nil { return "Connect your phone" }
+        if viewModel.lastSyncDate == nil { return "Copying your messages" }
+        return "No messages yet"
     }
 
     private var detail: String {
-        if database.storageError != nil { return "Saved history needs attention. Use the storage recovery controls above." }
-        if !database.isReady { return "Your saved messages will appear when local history is ready." }
-        if hasConversations { return "Select a conversation in the sidebar. Saved messages are readable even when your phone is offline." }
-        if viewModel.isSyncInProgress { return "Messages will appear as they are saved. You can pause and resume without starting over." }
-        if viewModel.lastSyncDate != nil { return "No SMS messages are saved from the last completed sync. RCS chats and MMS messages (including attachments) are not included." }
-        return "Set up your Android phone to read SMS here. If you have already paired, choose Sync Now when your phone is available." }
+        if database.storageError != nil { return "See the notice above." }
+        if !database.isReady { return "" }
+        if hasConversations { return "Your saved messages are here even when your phone isn’t." }
+        if viewModel.pairedDeviceID == nil { return "Read your texts and copy login codes on this Mac." }
+        if viewModel.lastSyncDate == nil { return "They appear here as they arrive." }
+        return "No SMS found on your phone. Picture messages and RCS chats aren’t included."
+    }
 
     var body: some View {
         VStack(spacing: 14) {
@@ -185,17 +191,10 @@ struct EmptyConversationView: View {
             Text(title).font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
             Text(detail).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .frame(maxWidth: 380).fixedSize(horizontal: false, vertical: true)
-            if viewModel.isSyncInProgress {
-                ProgressView()
-                Text("\(viewModel.syncProgress.formatted()) messages checked this pass").font(.caption)
-            }
             if !hasConversations && database.isReady {
-                HStack {
-                    Button("Set Up Phone") { viewModel.beginSetup() }
-                    if viewModel.pairedDeviceID != nil {
-                        Button("Sync Now") { viewModel.syncNow() }.disabled(!viewModel.canSync)
-                    }
-                }
+                if viewModel.pairedDeviceID == nil {
+                    Button("Connect Phone") { viewModel.beginSetup() }.buttonStyle(.borderedProminent).controlSize(.large)
+                } else if viewModel.lastSyncDate == nil { ProgressView().controlSize(.small) }
             }
         }
         .padding(24)
@@ -205,14 +204,54 @@ struct EmptyConversationView: View {
     }
 }
 
-extension SyncViewModel {
-    var statusColor: Color {
-        switch connectionState {
-        case .connected: return .green
-        case .syncing, .connecting, .clearing, .revoking: return .blue
-        case .discovering, .polling, .recovering, .pairing: return .orange
-        case .disconnected: return .gray
-        case .error: return .red
+/// The phone's state in one line, always in the same place.
+struct PhoneFooter: View {
+    @ObservedObject var viewModel: SyncViewModel
+    @State private var showsHelp = false
+
+    private var detail: String? {
+        if let progress = viewModel.importProgress { return "Older messages: \(Int(progress * 100))% copied" }
+        guard viewModel.pairedDeviceID != nil, let date = viewModel.lastSyncDate else { return nil }
+        return "Up to date as of \(date.formatted(.relative(presentation: .named)))"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 9) {
+                Circle().fill(viewModel.statusColor).frame(width: 8, height: 8).accessibilityHidden(true)
+                Text(viewModel.statusLine).font(.callout.weight(.medium)).lineLimit(1)
+                Spacer(minLength: 0)
+                Menu {
+                    PhoneMenuItems(viewModel: viewModel, showsHelp: $showsHelp)
+                } label: { Image(systemName: "ellipsis") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel("Phone options")
+                .popover(isPresented: $showsHelp) { PhoneHelpView(viewModel: viewModel) }
+            }
+            TimelineView(.periodic(from: .now, by: 30)) { _ in
+                if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).padding(.leading, 17) }
+            }
+            if let progress = viewModel.importProgress { ProgressView(value: progress).progressViewStyle(.linear).accessibilityHidden(true) }
+        }
+        .padding(.horizontal, 18).padding(.vertical, 12)
+        .background(ReaderTheme.sidebar)
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+
+struct PhoneMenuItems: View {
+    @ObservedObject var viewModel: SyncViewModel
+    @Binding var showsHelp: Bool
+    var body: some View {
+        if viewModel.pairedDeviceID == nil {
+            Button("Connect Phone…") { viewModel.beginSetup(); MainWindowController.shared.show() }
+        } else if viewModel.canPause {
+            Button("Check for New Texts") { viewModel.syncNow() }.disabled(!viewModel.canSync)
+            Button("Pause") { viewModel.pauseSync() }
+            Divider()
+            Button("Can’t Reach Your Phone?") { showsHelp = true }
+        } else {
+            Button("Resume") { viewModel.syncNow() }.disabled(!viewModel.canSync)
         }
     }
 }

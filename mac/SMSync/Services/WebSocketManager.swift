@@ -38,7 +38,7 @@ class WebSocketManager: ObservableObject {
     private func openSocket() {
         closeTransport()
         guard let host, let port, let deviceToken, let fingerprint,
-              PairingCode.validFingerprint(fingerprint) else { return }
+              PhoneIdentity.validFingerprint(fingerprint) else { return }
         guard let url = PhoneEndpoint.url(scheme: "wss", host: host, port: port, path: "/ws") else { return }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(deviceToken)", forHTTPHeaderField: "Authorization")

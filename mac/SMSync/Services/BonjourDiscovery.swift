@@ -60,7 +60,6 @@ class BonjourDiscovery: ObservableObject {
                     self.browser?.searchForServices(ofType: "_smsync._tcp.", inDomain: "local.")
                 }
                 for service in self.services.values { service.resolve(withTimeout: 5) }
-                if self.devices.isEmpty { self.notice = "No phone found. Start sync on your phone, check Local Network access and Wi-Fi, or connect manually. Guest Wi-Fi or a VPN may block discovery." }
             }
         }
     }
@@ -97,10 +96,9 @@ class BonjourDiscovery: ObservableObject {
             guard services[key(service)] === service else { return }
             resolved[key(service)] = nil
             publishDevices()
-            notice = "Could not resolve a phone address. Discovery will retry; you can also enter the address shown on your phone."
         case .searchFailed:
             searchFailed = true
-            notice = "Local discovery is unavailable. Check Local Network access in System Settings and your Wi-Fi/VPN settings, then retry or connect manually."
+            notice = "macOS isn’t letting SMSync look for your phone. In System Settings, open Privacy & Security, then Local Network, and turn on SMSync."
         case .resolved(let service):
             guard services[key(service)] === service, (1...65535).contains(service.port) else { return }
             let txt = service.txtRecordData().map(NetService.dictionary(fromTXTRecord:)) ?? [:]
@@ -118,8 +116,8 @@ class BonjourDiscovery: ObservableObject {
             let id = key(service)
             resolved[id] = Array(Set(hosts)).compactMap { host in
                 guard let endpoint = try? PhoneEndpoint(host) else { return nil }
-                return DiscoveredDevice(name: service.name, hostName: endpoint.host, port: service.port,
-                    fingerprint: fingerprint.flatMap { PairingCode.validFingerprint($0) ? $0 : nil }, serviceID: id)
+                return DiscoveredDevice(name: service.name.replacingOccurrences(of: "SMSync-", with: ""), hostName: endpoint.host, port: service.port,
+                    fingerprint: fingerprint.flatMap { PhoneIdentity.validFingerprint($0) ? $0 : nil }, serviceID: id)
             }
             notice = nil
             publishDevices()
