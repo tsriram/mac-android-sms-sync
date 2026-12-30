@@ -56,6 +56,7 @@ Work in order, one logical change per commit, with a `worklog.md` entry for each
 
 - [ ] 23. Mac: Developer ID, hardened runtime, notarization, icon, installer, automatic updates.
 - [ ] 24. Android: release signing, versioning, optimization, and a replacement for NanoHTTPD 2.3.1.
+- [ ] 24a. Check Google's brand rules for the Android robot against our icon.
 - [ ] 25. Google Play: privacy policy, Data safety, SMS and foreground-service declarations. Apply early.
 - [ ] 26. Decide on distribution outside Play, considering Android developer verification.
 - [ ] 27. Exportable diagnostics, dependency notices, and battery-setting help for restrictive manufacturers.

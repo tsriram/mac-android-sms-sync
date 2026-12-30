@@ -8,7 +8,7 @@ let package = Package(
         .executableTarget(
             name: "SMSync",
             path: "SMSync",
-            exclude: ["Resources/Info.plist", "Resources/SMSync.entitlements"]
+            exclude: ["Resources/Info.plist", "Resources/SMSync.entitlements", "Resources/AppIcon.icns"]
         )
     ]
 )

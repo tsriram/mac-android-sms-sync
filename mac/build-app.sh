@@ -24,7 +24,7 @@ mkdir -p "$output_dir"
 staging_dir=$(mktemp -d "$output_dir/.smsync-package.XXXXXX")
 trap 'rm -rf "$staging_dir"' EXIT
 staged_app="$staging_dir/SMSync.app"
-mkdir -p "$staged_app/Contents/MacOS"
+mkdir -p "$staged_app/Contents/MacOS" "$staged_app/Contents/Resources"
 
 if [[ "$configuration" == release ]]; then
     for architecture in arm64 x86_64; do
@@ -43,6 +43,7 @@ else
 fi
 
 cp SMSync/Resources/Info.plist "$staged_app/Contents/Info.plist"
+cp SMSync/Resources/AppIcon.icns "$staged_app/Contents/Resources/AppIcon.icns"
 plutil -lint "$staged_app/Contents/Info.plist"
 # A local signature preserves entitlements; this is not Developer ID signing.
 codesign --force --sign - --entitlements SMSync/Resources/SMSync.entitlements "$staged_app"

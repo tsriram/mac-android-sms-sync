@@ -482,3 +482,10 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - An ad-hoc signed build has no lasting identity, so macOS asks for the Keychain password after every rebuild. Local test builds now use the existing private-file store (the `DEBUG` setting). Release builds still use Keychain; item 23 (Developer ID) removes the prompt there.
 - With saved messages but no phone, the menu and main window now show Connect Phone. It was only behind the menu's ⋯ button.
 - Validation: all six Mac scripts passed.
+
+## 2026-12-29 — App icon
+
+- The user chose "robot on a laptop" in pine green from eleven drawings. The Mac app had no icon before.
+- `mac/make-icons.sh` creates the Mac icon and Android's launcher, themed, and notification icons from one drawing, `AppMark.swift`. The Mac's menu bar and in-app mark use the same shapes. The smallest sizes have a larger robot.
+- The robot is our own drawing but resembles Google's Android robot. Check Google's brand rules before release.
+- Validation: all sizes and variants were drawn and inspected; both apps build and all checks pass.
