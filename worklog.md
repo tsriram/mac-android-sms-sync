@@ -476,3 +476,9 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 
 - Quit was only inside the menu's ⋯ button, where it was not found. Settings and Quit SMSync now sit at the bottom of the menu.
 - Validation: the menu was rendered with temporary data. Not verified: clicking them in the running app.
+
+## 2026-12-29 — Test builds without Keychain prompts
+
+- An ad-hoc signed build has no lasting identity, so macOS asks for the Keychain password after every rebuild. Local test builds now use the existing private-file store (the `DEBUG` setting). Release builds still use Keychain; item 23 (Developer ID) removes the prompt there.
+- With saved messages but no phone, the menu and main window now show Connect Phone. It was only behind the menu's ⋯ button.
+- Validation: all six Mac scripts passed.

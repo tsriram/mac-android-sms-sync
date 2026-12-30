@@ -10,7 +10,7 @@ struct PhoneProblem: Equatable {
 
     var fixTitle: String {
         switch fix {
-        case .connect: return "Connect Again"
+        case .connect: return isProblem ? "Connect Again" : "Connect Phone"
         case .resume: return "Resume"
         case .retry: return "Try Again"
         case .help: return "Help Me Fix It"
@@ -27,7 +27,12 @@ extension SyncViewModel {
         if removedByPhone {
             return .init(title: "Your phone removed this Mac", detail: "Your saved messages are still here. Connect again to get new ones.", fix: .connect)
         }
-        guard pairedDeviceID != nil, !maintenanceBlocked, !isRevokingAccess, !isClearingHistory else { return nil }
+        guard !maintenanceBlocked, !isRevokingAccess, !isClearingHistory else { return nil }
+        guard pairedDeviceID != nil else {
+            // Setup explains itself; saved messages without a phone would otherwise just stop growing.
+            guard !showSetup, SMSDatabase.shared.isReady, !SMSDatabase.shared.conversations.isEmpty else { return nil }
+            return .init(title: "No phone connected", detail: "Your saved messages are here. Connect your phone to get new ones.", fix: .connect, isProblem: false)
+        }
         if let phone = repairCandidate {
             return .init(title: "Did you reset your phone?",
                 detail: "\(phone.name) has SMSync, but not the copy you connected. If it’s yours, connect it again. Your saved messages stay.", fix: .connect)

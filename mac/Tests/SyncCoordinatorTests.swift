@@ -306,6 +306,7 @@ struct SyncCoordinatorTests {
         model.forgetPhoneWithoutConfirmation()
         try await wait("forgetting") { model.pairedDeviceID == nil && model.pendingMaintenance == nil }
         try check(try database.latestMessageCount() == 1001, "Forgetting a phone deleted messages")
+        try check(model.problem?.fix == .connect && model.problem?.isProblem == false, "Saved messages without a phone need a visible way to connect")
         print("PASS: a lost phone can be forgotten without deleting messages")
     }
 }

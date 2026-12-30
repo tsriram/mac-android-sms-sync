@@ -13,7 +13,7 @@ struct ProblemBanner: View {
         if let removal = viewModel.pendingRemoval {
             removalNotice(removal)
         } else if let problem = viewModel.problem {
-            notice(problem.title, problem.detail, icon: problem.isProblem ? "exclamationmark.triangle" : "pause.circle", warns: problem.isProblem) {
+            notice(problem.title, problem.detail, icon: problem.isProblem ? "exclamationmark.triangle" : problem.fix == .resume ? "pause.circle" : "iphone", warns: problem.isProblem) {
                 Button(problem.fixTitle) {
                     if problem.fix == .help { showsHelp = true } else { viewModel.fix(problem) }
                 }
