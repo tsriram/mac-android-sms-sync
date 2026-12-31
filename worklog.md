@@ -549,3 +549,9 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Colours match the Mac app, with Material 3 switches and dialogs.
 - Validation: 29 unit tests, lint without errors, and the device tests, including a new one that opens the app and builds every layout. Walked through on an API 37 emulator in light, dark, 200% text, and landscape, and updated from the previous version during and after setup.
 - Not checked: a physical phone, TalkBack, scanning a real code with the new camera screen, approving a Mac over Bluetooth, and the look on older Android versions.
+
+## 2026-12-31 — Say that SMSync must be open on the Mac
+
+- Commit subject: `fix: tell people to open SMSync on the Mac while the phone waits`
+- The waiting message named only sleep and Wi-Fi, but on a real phone the cause was that the Mac app was not running. It now says to open it.
+- Validation: Android build, unit tests, and lint.

@@ -99,8 +99,8 @@
     <string name="home_copying">Copying your messages</string>
     <string name="home_copying_detail">This can take a few minutes the first time. You can already read your newest texts on your Mac.</string>
     <string name="home_waiting">Waiting for %1$s</string>
-    <string name="home_waiting_detail">Everything catches up by itself when your Mac is awake and on this Wi-Fi.</string>
-    <string name="home_waiting_seen">Everything catches up by itself when your Mac is awake and on this Wi-Fi. Last update %1$s.</string>
+    <string name="home_waiting_detail">Open SMSync on your Mac if it isn’t running. New texts catch up by themselves.</string>
+    <string name="home_waiting_seen">Open SMSync on your Mac if it isn’t running. New texts catch up by themselves. Last update %1$s.</string>
     <string name="home_starting">Getting ready…</string>
     <string name="home_starting_detail">This takes a moment.</string>
     <string name="home_paused">Paused</string>
