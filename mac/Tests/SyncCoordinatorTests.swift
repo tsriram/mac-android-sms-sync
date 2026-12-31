@@ -284,13 +284,29 @@ struct SyncCoordinatorTests {
         // Fail a few times so the next retry is far away.
         try await Task.sleep(nanoseconds: 7_000_000_000)
         try check(model.problem?.fix == .help, "A phone that stays away needs a notice")
-        try await phone(["start": "phone"])
+        // Meanwhile two texts arrived, one was deleted, and an old one was edited.
+        try await phone(["add": [1003, 1004], "remove": [1000], "edit": [600], "changed": true, "forget": true, "start": "phone"])
         let returned = Date()
         model.phonesDiscovered([.init(name: "Fake phone", hostName: "127.0.0.1", port: port,
                                       fingerprint: fingerprint, serviceID: "test")])
-        try await wait("reconnection", 2) { live }
+        try await wait("reconnection", 2) { live && saved() == 503 }
         try check(database.alertBaseline(deviceID: fingerprint) != nil, "Texts missed while disconnected would not alert")
         print("PASS: reconnected \(String(format: "%.1f", Date().timeIntervalSince(returned)))s after the phone reappeared")
+        let caughtUp = try await phone(["forget": true]).requests
+        try check(syncs(caughtUp) == 1, "Catching up needs one page, not \(syncs(caughtUp))")
+        try await wait("idle") { model.canSync && live }
+        model.syncNow()
+        try await wait("the requested sync") { model.isSyncInProgress }
+        try await wait("the requested sync to finish") { live }
+        try check(syncs(try await phone([:]).requests) == 3, "A requested sync must read everything")
+        try check(try await database.searchMessages("edited 600", after: nil).hits.count == 1, "A full pass missed an old edit")
+        let now = Date()
+        func due(_ age: TimeInterval?, _ connected: TimeInterval) -> Bool {
+            SyncViewModel.fullPassDue(lastFull: age.map { now.addingTimeInterval(-$0) }, now: now, connectedFor: connected)
+        }
+        try check(due(nil, 0) && due(90_000, 0) && due(-60, 0) && due(3_700, 3_700), "A full pass was skipped")
+        try check(!due(3_700, 60) && !due(60, 3_700), "A full pass ran too soon")
+        print("PASS: reconnecting reads only what changed; a requested sync reads everything")
 
         model.phonesDiscovered([])
         try await phone(["stop": true, "start": "replacement"])
@@ -310,7 +326,7 @@ struct SyncCoordinatorTests {
         try await wait("the choice", 5) { !model.isRevokingAccess }
         model.forgetPhoneWithoutConfirmation()
         try await wait("forgetting") { model.pairedDeviceID == nil && model.pendingMaintenance == nil }
-        try check(try database.latestMessageCount() == 1001, "Forgetting a phone deleted messages")
+        try check(try database.latestMessageCount() == 1002, "Forgetting a phone deleted messages")
         try check(model.problem?.fix == .connect && model.problem?.isProblem == false, "Saved messages without a phone need a visible way to connect")
         print("PASS: a lost phone can be forgotten without deleting messages")
     }

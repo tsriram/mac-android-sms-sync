@@ -47,8 +47,12 @@ class SyncViewModel: ObservableObject {
     private var reconnectAttempt = 0
     private var candidateIndex = 0
     private var verifiedHistoryRevision: String?
-    private var lastFullPass: TimeInterval?
-    private var verifiedNumberRegion: String?
+    private var connectedSince: TimeInterval?
+    /// Set when the user asks, and after an interrupted pass, which can miss edits made in between.
+    private var needsFullPass = false
+    /// Which phone and country the saved conversations are grouped for. Survives a restart, like the messages.
+    private static let groupingKey = "sync.verifiedGrouping"
+    private func grouping(_ region: String?) -> String { (pairingManager.fingerprint ?? "") + ":" + (region ?? "") }
     /// The code on screen. While it is set, this Mac asks nearby phones whether they scanned it.
     @Published private(set) var pairingOffer: PairingOffer?
     @Published private(set) var pairingError: String?
@@ -209,6 +213,7 @@ class SyncViewModel: ObservableObject {
             wantsConnection = true
             // A requested sync shows progress and rereads everything, even if a routine check is running.
             syncRequested = true
+            needsFullPass = true
             repeatSync = syncTask != nil
             connectAndSync()
         } else { startDiscovery() }
@@ -529,6 +534,15 @@ class SyncViewModel: ObservableObject {
     private var syncRequested = false
     private var lastCheck: TimeInterval = 0
     private static let fullPassInterval: TimeInterval = 3600
+    private static let fullPassLimit: TimeInterval = 86_400
+
+    /// After reconnecting, a quick check comes first and the full pass waits for an hour of connection,
+    /// but never longer than a day. A clock set back counts as due.
+    static func fullPassDue(lastFull: Date?, now: Date, connectedFor: TimeInterval) -> Bool {
+        guard let age = lastFull.map({ now.timeIntervalSince($0) }), age >= 0, age < fullPassLimit else { return true }
+        return age >= fullPassInterval && connectedFor >= fullPassInterval
+    }
+
     private static let liveCheckInterval: TimeInterval = 300
 
     /// Save the newest messages now. Never deletes or moves a checkpoint, so it is safe mid-pass.
@@ -619,10 +633,15 @@ class SyncViewModel: ObservableObject {
                     socketRevision = revision
                 }
                 let checkpoint = try await database.checkpoint(for: identity, session: writer)
-                // A verified copy only needs its changes until the next scheduled full pass.
-                let verified = checkpoint == nil && info.historyRevision != nil && verifiedHistoryRevision != nil
-                    && info.numberRegion == verifiedNumberRegion
-                    && lastFullPass.map { (0..<Self.fullPassInterval).contains(ProcessInfo.processInfo.systemUptime - $0) } == true
+                let uptime = ProcessInfo.processInfo.systemUptime
+                let since = connectedSince ?? uptime
+                connectedSince = since
+                let lastFull = try database.syncSummary(deviceID: identity).completedAt
+                // A complete copy only needs its changes until the next scheduled full pass, also after
+                // the phone was away or this app was closed.
+                let verified = checkpoint == nil && info.historyRevision != nil && !needsFullPass
+                    && UserDefaults.standard.string(forKey: Self.groupingKey) == grouping(info.numberRegion)
+                    && !Self.fullPassDue(lastFull: lastFull, now: Date(), connectedFor: uptime - since)
                 if verified, info.historyRevision == verifiedHistoryRevision {
                     showLiveState()
                     await fetchContactsIfNeeded(revision: revision)
@@ -642,7 +661,11 @@ class SyncViewModel: ObservableObject {
                         keepMissingAfter: info.codesDelayed == true ? Date(timeIntervalSinceNow: -4 * 3600) : nil)
                     guard connectionRevision == revision else { return }
                     if total == (try database.latestMessageCount(deviceID: identity)) {
-                        if verifiedHistoryRevision != nil { verifiedHistoryRevision = info.historyRevision }
+                        if verifiedHistoryRevision == nil {
+                            pairingManager.saveLastKnown(host: device.hostName, port: device.port)
+                            candidateIndex = 0
+                        }
+                        verifiedHistoryRevision = info.historyRevision
                         restoreSyncSummary()
                         lastSyncDate = Date()
                         reconnectAttempt = 0
@@ -656,6 +679,7 @@ class SyncViewModel: ObservableObject {
                     try Task.checkCancellation()
                     guard connectionRevision == revision else { return }
                 }
+                needsFullPass = false // Asking again from here on repeats the pass.
                 var after = checkpoint?.after ?? 0
                 var upper = checkpoint?.upper
                 while true {
@@ -688,9 +712,9 @@ class SyncViewModel: ObservableObject {
                 restoreSyncSummary()
                 guard connectionRevision == revision else { return }
                 showLiveState()
-                verifiedHistoryRevision = checkpoint == nil ? info.historyRevision : nil
-                lastFullPass = ProcessInfo.processInfo.systemUptime
-                verifiedNumberRegion = info.numberRegion
+                verifiedHistoryRevision = info.historyRevision
+                if checkpoint != nil { needsFullPass = true }
+                UserDefaults.standard.set(grouping(info.numberRegion), forKey: Self.groupingKey)
                 reconnectAttempt = 0
                 candidateIndex = 0
                 pairingManager.saveLastKnown(host: device.hostName, port: device.port)
@@ -831,7 +855,7 @@ class SyncViewModel: ObservableObject {
 
     private func disconnectSyncWork() {
         verifiedHistoryRevision = nil
-        lastFullPass = nil
+        connectedSince = nil
         connectionRevision = UUID()
         retryWorkItem?.cancel(); retryWorkItem = nil
         storageRetryTask?.cancel(); storageRetryTask = nil

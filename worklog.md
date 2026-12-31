@@ -563,3 +563,11 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Pairings from before this change count as copied after a day. Failing to count messages never stops them from being sent.
 - Validation: a new unit test covers paging, repeated pages, resuming, and a failed count; a device test covers the count query. A slow first copy and a later check of 30 made-up texts were watched on an emulator in light and dark.
 - Remaining: the full recheck on every reconnect is unchanged, so it still takes as long.
+
+## 2026-12-31 — Reconnect without rereading everything
+
+- Commit subject: `perf: check only recent changes when the Mac reconnects`
+- Every reconnect and every start of the Mac app read the whole history again, which took minutes on a real phone. With a complete copy, the Mac now compares counts and the newest messages first. The full pass follows after an hour of connection, at the latest a day after the previous one, or at once when counts disagree, the phone's country changed, or the user asks.
+- The time of the last full pass was already saved; the phone and country it was grouped for are now saved too. The first connection after this update still runs one full pass.
+- Validation: the coordinator test drops the phone, changes four messages, and sees one page read on return and three for a requested sync. The timing rule is tested directly. All seven Mac test scripts and a 50,000-message run pass.
+- Not checked: closing and reopening the real app with a real phone.
