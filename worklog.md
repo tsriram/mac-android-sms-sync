@@ -571,3 +571,9 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - The time of the last full pass was already saved; the phone and country it was grouped for are now saved too. The first connection after this update still runs one full pass.
 - Validation: the coordinator test drops the phone, changes four messages, and sees one page read on return and three for a requested sync. The timing rule is tested directly. All seven Mac test scripts and a 50,000-message run pass.
 - Not checked: closing and reopening the real app with a real phone.
+
+## 2026-12-31 — Pausing keeps the progress
+
+- Commit subject: `feat: keep copying progress on screen while paused`
+- Pausing during a copy replaced the bar and count with a general message. They now stay where they stopped, also after the app is closed or while the phone waits for the Mac, and continue from there.
+- Validation: a new unit test for the saved progress. On an emulator, a copy of 30 made-up texts was paused at 12, the app force-stopped and reopened, resumed to 15, and finished; pausing after that shows the ordinary message.

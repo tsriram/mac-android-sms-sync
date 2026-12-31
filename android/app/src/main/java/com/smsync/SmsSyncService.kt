@@ -53,6 +53,10 @@ class SmsSyncService : Service() {
         @Volatile private var copyProgress: LocalServer.CopyProgress? = null
         /** Null unless a Mac asked for part of a long history in the last few seconds. */
         val copying: LocalServer.CopyProgress? get() = copyProgress?.takeIf { android.os.SystemClock.elapsedRealtime() < copyingUntil }
+        private const val UNFINISHED = "unfinished_copy"
+        /** Where a history pass stopped, also after a pause or a restart. Null once it has finished. */
+        fun unfinished(context: Context): LocalServer.CopyProgress? = copyProgress
+            ?: LocalServer.CopyProgress.parse(context.getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getString(UNFINISHED, null))
         @Volatile private var approvingUntil = 0L
         @Volatile var isRunning = false
             private set
@@ -215,7 +219,7 @@ class SmsSyncService : Service() {
                         copyProgress = progress
                         copyingUntil = android.os.SystemClock.elapsedRealtime() + 15_000
                         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                            .putLong("last_data_request_at", System.currentTimeMillis()).apply()
+                            .putLong("last_data_request_at", System.currentTimeMillis()).remove(UNFINISHED).apply()
                         publish(state)
                     }
                 } },
@@ -306,7 +310,9 @@ class SmsSyncService : Service() {
         generation++
         isRunning = false
         address = null
-        copyProgress = null
+        // Shown while paused; the Mac continues from the same place.
+        copyProgress?.let { getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().putString(UNFINISHED, it.stored()).apply() }
+        copyingUntil = 0
         connectedMacs = emptySet()
         networkCallback?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
         networkCallback = null

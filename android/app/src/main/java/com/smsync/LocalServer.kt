@@ -38,7 +38,15 @@ class LocalServer(
     }
 
     /** [total] is 0 when the phone could not count its messages. [first] is false when the Mac only checks its copy. */
-    data class CopyProgress(val done: Int, val total: Int, val first: Boolean)
+    data class CopyProgress(val done: Int, val total: Int, val first: Boolean) {
+        fun stored() = "$done/$total/$first"
+        companion object {
+            fun parse(text: String?): CopyProgress? {
+                val parts = text?.split('/')?.takeIf { it.size == 3 } ?: return null
+                return CopyProgress(parts[0].toIntOrNull() ?: return null, parts[1].toIntOrNull() ?: return null, parts[2].toBoolean())
+            }
+        }
+    }
 
     /** One Mac's walk through the history: [before] messages precede the page after [after]. */
     private class Pass(val upper: Long, val total: Int, val first: Boolean, val after: Long, val before: Int, val next: Long, val done: Int)

@@ -99,6 +99,12 @@ class LocalServerAuthTest {
         assertEquals(listOf<LocalServer.CopyProgress?>(LocalServer.CopyProgress(2, 0, false)), seen)
     }
 
+    @Test fun progressSurvivesAPause() {
+        for (progress in listOf(LocalServer.CopyProgress(12_400, 24_134, true), LocalServer.CopyProgress(2, 0, false)))
+            assertEquals(progress, LocalServer.CopyProgress.parse(progress.stored()))
+        for (bad in listOf(null, "", "1/2", "a/2/true")) assertNull(LocalServer.CopyProgress.parse(bad))
+    }
+
     private fun json(response: NanoHTTPD.Response): org.json.JSONObject {
         assertEquals(NanoHTTPD.Response.Status.OK, response.status)
         return org.json.JSONObject(response.data.bufferedReader().readText())

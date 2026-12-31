@@ -103,6 +103,11 @@
     <string name="home_checking">Checking your messages</string>
     <string name="home_checking_detail">Checking older messages for changes. New texts still arrive.</string>
     <string name="home_checking_count">Checked %1$s of %2$s older messages. New texts still arrive.</string>
+    <string name="home_copied_so_far">Copied %1$s of %2$s messages.</string>
+    <string name="home_checked_so_far">Checked %1$s of %2$s older messages.</string>
+    <!-- %1$s is one of the two sentences above. -->
+    <string name="home_paused_copy">%1$s The rest continues when you resume.</string>
+    <string name="home_waiting_copy">%1$s The rest continues once SMSync is open on your Mac.</string>
     <string name="home_waiting">Waiting for %1$s</string>
     <string name="home_waiting_detail">Open SMSync on your Mac if it isn’t running. New texts catch up by themselves.</string>
     <string name="home_waiting_seen">Open SMSync on your Mac if it isn’t running. New texts catch up by themselves. Last update %1$s.</string>

@@ -524,6 +524,9 @@ class MainActivity : AppCompatActivity() {
         val connected = macs.count { it.id in SmsSyncService.connectedMacs }
         val seen = lastSeen()
         val copy = SmsSyncService.copying
+        // A pause or a lost connection keeps the bar where it stopped.
+        val left = SmsSyncService.unfinished(this)?.takeIf { it.total > 0 }
+        val soFar = left?.let { getString(if (it.first) R.string.home_copied_so_far else R.string.home_checked_so_far, number(it.done), number(it.total)) }
         val connectedTo = if (macs.size > 1) getString(R.string.home_connected_some, connected, macs.size) else getString(R.string.home_connected, macName())
         return when {
             !hasAccess(Manifest.permission.READ_SMS) -> Status(R.drawable.ic_alert, getString(R.string.home_no_access),
@@ -532,11 +535,11 @@ class MainActivity : AppCompatActivity() {
             !SmsSyncService.isRunning && SyncRestart.isWanted(this) -> Status(R.drawable.ic_alert, getString(R.string.home_stopped),
                 getString(R.string.home_stopped_detail), pause = Pause.RESUME, problem = true)
             !SmsSyncService.isRunning -> Status(R.drawable.ic_pause, getString(R.string.home_paused),
-                getString(R.string.home_paused_detail), pause = Pause.RESUME)
+                soFar?.let { getString(R.string.home_paused_copy, it) } ?: getString(R.string.home_paused_detail), pause = Pause.RESUME, copy = left)
             offline() -> Status(R.drawable.ic_wifi_off, getString(R.string.home_no_wifi),
                 getString(R.string.home_no_wifi_detail), R.string.open_wifi, problem = true) { open(Intent(Settings.ACTION_WIFI_SETTINGS)) }
             SmsSyncService.state == SmsSyncService.State.STARTING -> Status(R.drawable.ic_wifi, getString(R.string.home_starting),
-                getString(R.string.home_starting_detail))
+                soFar ?: getString(R.string.home_starting_detail), copy = left)
             SmsSyncService.state == SmsSyncService.State.RETRYING -> Status(R.drawable.ic_alert, getString(R.string.home_retrying),
                 getString(R.string.home_retrying_detail), problem = true)
             copy != null && copy.first -> Status(R.drawable.ic_chat, getString(R.string.home_copying),
@@ -549,7 +552,11 @@ class MainActivity : AppCompatActivity() {
                 connectedTo,
                 if (seen == null) getString(R.string.home_new_texts) else getString(R.string.home_last_update, seen))
             else -> Status(R.drawable.ic_laptop, getString(R.string.home_waiting, if (macs.size > 1) getString(R.string.your_macs) else macName()),
-                if (seen == null) getString(R.string.home_waiting_detail) else getString(R.string.home_waiting_seen, seen))
+                when {
+                    soFar != null -> getString(R.string.home_waiting_copy, soFar)
+                    seen == null -> getString(R.string.home_waiting_detail)
+                    else -> getString(R.string.home_waiting_seen, seen)
+                }, copy = left)
         }
     }
 
