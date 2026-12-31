@@ -541,3 +541,11 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - The phone knows which paired Macs are connected, not only whether any is.
 - With contact names off, it answers with an empty list without reading contacts, which the Mac already treats as "forget the names". A phone that never had contact access still refuses, and the Mac keeps what it had. The alert about stopped sync can be turned off too.
 - Validation: two new unit tests. On an emulator, a stand-in Mac received a contact, an empty list after turning names off, and the contact again after turning them on.
+
+## 2026-12-31 — Android screens redesigned
+
+- Commit subject: `feat: redesign the Android app as one screen with a shorter setup`
+- One main screen replaces home and Settings. Pause and Resume share one place; late login codes, names, alerts, country, and each Mac are on it. Setup explains the camera first, connects when the typed code is complete, and asks about names and alerts in one step. Slow connections list what to check. The country list can be searched.
+- Colours match the Mac app, with Material 3 switches and dialogs.
+- Validation: 29 unit tests, lint without errors, and the device tests, including a new one that opens the app and builds every layout. Walked through on an API 37 emulator in light, dark, 200% text, and landscape, and updated from the previous version during and after setup.
+- Not checked: a physical phone, TalkBack, scanning a real code with the new camera screen, approving a Mac over Bluetooth, and the look on older Android versions.

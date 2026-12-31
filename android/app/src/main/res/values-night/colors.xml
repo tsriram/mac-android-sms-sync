@@ -1,14 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#9BDCC8</color>
-    <color name="on_brand">#10231C</color>
-    <color name="accent">#9BDCC8</color>
-    <color name="accent_wash">#30463A</color>
-    <color name="page_bg">#151B19</color>
-    <color name="card_bg">#26302C</color>
-    <color name="text_primary">#EEF3F0</color>
-    <color name="text_secondary">#B4C0BA</color>
-    <color name="divider">#3B4742</color>
-    <color name="attention">#FFCF8F</color>
-    <color name="attention_wash">#4A3A22</color>
+    <color name="button">#1F7A64</color>
+    <color name="on_button">#FFFFFF</color>
+    <color name="accent">#7FD0B6</color>
+    <color name="accent_wash">#21433A</color>
+    <color name="page_bg">#151517</color>
+    <color name="card_bg">#222225</color>
+    <color name="fill">#343437</color>
+    <color name="text_primary">#F2F2F4</color>
+    <color name="text_secondary">#A9ABB1</color>
+    <color name="attention">#FFD28F</color>
+    <color name="attention_wash">#43351B</color>
+    <color name="danger">#FFB4AB</color>
 </resources>

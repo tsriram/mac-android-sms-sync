@@ -70,7 +70,7 @@ mac-android-sms-sync/
 6. Tap **Allow access to texts** and approve. SMSync does not replace your messaging app.
 7. Scan the code shown by the Mac app, with both on the same Wi-Fi.
 
-See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the Play declaration draft, permission inventory, and pending submission gates. Use **Pause sync** in the app or notification to stop. Sync resumes by itself after the phone restarts, SMSync updates, or Android ends the process. After a force stop, open SMSync to resume. See [background lifecycle](docs/ANDROID_BACKGROUND.md) for recovery behavior and pending device validation.
+See [Android distribution and permissions](docs/ANDROID_DISTRIBUTION.md) for the Play declaration draft, permission inventory, and pending submission gates. Use **Pause** in the app or notification to stop. Sync resumes by itself after the phone restarts, SMSync updates, or Android ends the process. After a force stop, open SMSync to resume. See [background lifecycle](docs/ANDROID_BACKGROUND.md) for recovery behavior and pending device validation.
 
 ### Mac App
 
@@ -120,7 +120,7 @@ The Mac shows a one-time code. Your phone reads it with its camera, so it never 
 
 Update both apps together. Versions that showed the code on the phone cannot pair with newer ones. A reset or reinstalled phone needs to be connected again.
 
-To remove access, choose **Remove Phone…** in the Mac's settings while the phone is online, or remove the Mac in the phone's settings. This closes live connections and rejects further access. It cannot take back data already received. Messages stay on the Mac until you delete them.
+To remove access, choose **Remove Phone…** in the Mac's settings while the phone is online, or remove the Mac on the phone's main screen. This closes live connections and rejects further access. It cannot take back data already received. Messages stay on the Mac until you delete them.
 
 See [SECURITY.md](SECURITY.md) for the trust model and validation details. Public-release work remains tracked in [TODO.md](TODO.md).
 

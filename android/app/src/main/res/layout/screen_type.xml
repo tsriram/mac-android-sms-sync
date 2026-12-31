@@ -1,23 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="vertical" android:paddingHorizontal="24dp" android:paddingTop="16dp" android:paddingBottom="16dp">
+    android:orientation="vertical" android:paddingHorizontal="24dp" android:paddingTop="12dp" android:paddingBottom="16dp">
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
       <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
             <ImageButton android:id="@+id/back" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="-12dp"
-                android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/back"
-                android:src="@drawable/ic_back" app:tint="@color/text_primary" />
-            <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="@string/type_title" android:textColor="@color/text_primary"
-                android:textSize="22sp" android:textStyle="bold" />
+                android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/back" android:src="@drawable/ic_back" app:tint="@color/text_primary" />
+            <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:text="@string/type_title" android:textAppearance="@style/Text.Page" />
         </LinearLayout>
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:lineSpacingExtra="3dp" android:text="@string/type_body"
-            android:textAppearance="@style/Text.Body" />
-        <com.google.android.material.textfield.TextInputLayout android:id="@+id/code_layout" style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
-            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:hint="@string/type_label" app:helperTextEnabled="true">
+        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:lineSpacingExtra="3dp" android:text="@string/type_body" android:textAppearance="@style/Text.Body" />
+        <com.google.android.material.textfield.TextInputLayout android:id="@+id/code_layout" style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="20dp" android:hint="@string/type_label" app:helperTextEnabled="true" app:placeholderText="@string/type_example"
+            app:boxCornerRadiusTopStart="14dp" app:boxCornerRadiusTopEnd="14dp" app:boxCornerRadiusBottomStart="14dp" app:boxCornerRadiusBottomEnd="14dp">
             <com.google.android.material.textfield.TextInputEditText android:id="@+id/code" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:fontFamily="monospace" android:imeOptions="actionDone|flagNoPersonalizedLearning"
                 android:importantForAutofill="no" android:inputType="textCapCharacters|textNoSuggestions|textVisiblePassword"

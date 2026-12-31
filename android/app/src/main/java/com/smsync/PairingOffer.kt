@@ -31,6 +31,9 @@ object PairingOffer {
     fun normalize(typed: String): String = typed.uppercase(java.util.Locale.ROOT)
         .replace('O', '0').replace('I', '1').replace('L', '1').filter { it in ALPHABET }.take(LENGTH)
 
+    /** In fours, as the Mac shows it. */
+    fun grouped(code: String): String = code.chunked(4).joinToString(" ")
+
     fun charactersMissing(typed: String): Int = LENGTH - normalize(typed).length
 
     /** Only an SMSync code from a Mac; any other QR code is ignored. */

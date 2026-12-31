@@ -61,6 +61,14 @@ Work in order, one logical change per commit, with a `worklog.md` entry for each
 - [x] M5. Setup and help screens in the same style.
 - [ ] M6. Check every screen by hand: high contrast, keyboard only, VoiceOver, largest window, macOS 13. Light, dark, and the smallest window were checked in off-screen renderings.
 
+## Android design — one screen
+
+- [x] A1. Look: Material 3 with the Mac's neutral colours and Pine, in light and dark.
+- [x] A2. Main screen: no separate settings, Pause and Resume in one place, real switches, each Mac's own state.
+- [x] A3. Setup: shorter welcome, the camera explained first, a code that connects at its last character, extras in one step.
+- [x] A4. Help: what to check when connecting is slow, and a searchable country list.
+- [ ] A5. Check by hand on a physical phone, with TalkBack, and on Android 8. The emulator checks are listed in `docs/ONBOARDING.md`.
+
 ## Phase 5 — Release
 
 - [ ] 23. Mac: Developer ID, hardened runtime, notarization, icon, installer, automatic updates.

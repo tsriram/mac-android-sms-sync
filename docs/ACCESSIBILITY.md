@@ -27,7 +27,6 @@ behavior remain unchanged.
 
 ## Remaining work
 
-Android now has a DayNight theme and an initial layout/TalkBack implementation pass.
 App-wide reduced motion, focus order, contrast, large text, remaining
 fixed-size layouts, and localization need further work. This slice does not claim
 complete localization or accessibility compliance.
@@ -44,34 +43,23 @@ establish rendered contrast, focus behavior, or screen-reader usability.
 
 ## Android appearance and layout
 
-The Material DayNight theme follows system appearance. Light/dark palettes cover
-page/card surfaces, text, controls, dividers, and status indicators. Filled controls
-use separate on-primary colors. Header gradient colors remain dark with opaque
-white text in either mode; QR bitmaps retain their original white quiet zone.
-The existing in-content header replaces the redundant native action bar. System
-bar icon appearance follows the palette, including transparent-bar configurations.
+The theme is Material 3 with fixed colours that match the Mac app: neutral pages and
+cards, and Pine for actions. Light and dark follow the system. Wallpaper colours are
+not used.
 
-Stats use stacked full-width rows instead of three narrow columns. Counts use the
-current locale’s complete integer format rather than English k/M abbreviations;
-unavailable values have descriptive text. Buttons have a 48dp minimum height,
-wrapping labels, and mixed-case text. Small headings/hints were enlarged and
-secondary text colors strengthened. These changes still need rendered contrast
-and large-text validation; no compliance claim is made.
+Text sizes follow the system setting; screens scroll and buttons wrap to a second line.
+Buttons and rows are at least 48dp tall. Content is at most 600dp wide, so it stays
+readable in landscape and on tablets. The short fade between screens follows Android's
+animation setting.
 
-Setup, pairing, status, and stats headings use ViewCompat so older supported
-versions can expose heading metadata. Each stat groups its label/value for
-screen readers and associates the label with its value. The optional-access
-expander exposes expanded/collapsed state. Decorative header art and the status
-dot are hidden from TalkBack; status still has a text label. No repeating live
-region was added to the one-second pairing countdown or three-second refresh.
-Static labels touched here were moved into string resources, but remaining
-runtime English copy and complete translation support are unfinished.
+For TalkBack, each screen has a pane title and heading, a row with a switch is announced
+as one switch with its state, decorative icons are hidden, and changes to the status or a
+problem are announced once. The remove button names its Mac.
 
-Android acceptance: light/dark and theme changes while pairing, API 26 and current
-Android, system bars/gesture navigation, 200% font scale, small screens, landscape,
-long translated labels and counts, button hit areas, TalkBack heading/stat traversal,
-expand/collapse, status changes, and QR scanning in both modes. No emulator/device,
-TalkBack, screenshot, or instrumented checks have been run for this slice.
+Checked on an API 37 emulator on 2026-12-31: light and dark, 200% text in setup and on the
+main screen, landscape, and the switch role and state in the accessibility tree.
+Acceptance pending: listening with TalkBack, contrast measurements, small screens,
+translated labels, and a look at API 26.
 
 ## Mac setup, focus, and reduced motion
 

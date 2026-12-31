@@ -18,6 +18,14 @@ class PairingOfferTest {
     private fun ask(nonce: String = "1".repeat(64), issue: () -> String = { "token" }) = PairingOffer.answer(
         identity, nonce, PairingOffer.sign(code, "mac", identity, nonce), issue) { true }
 
+    @Test fun typedCodesAreShownInFoursLikeOnTheMac() {
+        assertEquals("K7QF 2M9X R", PairingOffer.grouped(PairingOffer.normalize("k7qf2m9xr")))
+        assertEquals("K7QF", PairingOffer.grouped("K7QF"))
+        assertEquals("", PairingOffer.grouped(""))
+        val whole = PairingOffer.grouped("K7QF2M9XR4TB8WNC")
+        assertEquals("K7QF2M9XR4TB8WNC", PairingOffer.normalize(whole))
+    }
+
     @Test fun typedCodesForgiveSpacingCaseAndLookAlikes() {
         assertEquals(code, PairingOffer.normalize(" k7qf-2m9x r4tb 8wnc"))
         assertEquals("0110", PairingOffer.normalize("oIl0"))

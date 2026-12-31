@@ -13,6 +13,10 @@ object ContactNumberAliases {
     fun region(context: android.content.Context): String? {
         context.getSharedPreferences("smsync_prefs", android.content.Context.MODE_PRIVATE)
             .getString("contact_number_region", null)?.let { return it }
+        return simRegion(context)
+    }
+
+    fun simRegion(context: android.content.Context): String? {
         val phone = context.getSystemService(android.telephony.TelephonyManager::class.java) ?: return null
         return runCatching { phone.simCountryIso }.getOrNull()
             ?.uppercase(java.util.Locale.ROOT)?.takeIf { it.length == 2 }

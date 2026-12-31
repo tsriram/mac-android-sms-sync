@@ -14,6 +14,10 @@ requests a refresh. Refresh occurs after message synchronization, so a long
 history pass can delay it. An empty successful response replaces saved contacts;
 failed/denied requests preserve saved names and show a stale-name warning.
 
+Turning off **Contact names** on the phone sends an empty list without reading
+contacts, so the Mac forgets the names at its next refresh. Turning it back on sends
+them again.
+
 Matching removes basic visual separators but preserves the entire number and
 its leading `+`. Alphanumeric sender IDs, extensions, and malformed numbers do
 not match. Conflicting names for the same normalized number are not used. There
