@@ -17,11 +17,12 @@ struct SyncCoordinatorTests {
         do {
             try isolation()
             if CommandLine.arguments.count > 5 { try await largeHistory(Int(CommandLine.arguments[5])!) } else { try await run() }
-            UserDefaults.standard.removePersistentDomain(forName: "smsync-coordinator-tests")
+            clearPreferences()
             print("All sync coordinator tests passed.")
             exit(0)
         } catch {
             fputs("FAIL: \(error)\nstate: \(model.connectionState)\n", stderr)
+            clearPreferences()
             exit(1)
         }
     }
@@ -40,7 +41,11 @@ struct SyncCoordinatorTests {
         BonjourDiscovery.browsesNetwork = false
         try check(Bundle.main.bundleIdentifier == nil, "Refusing to share the app's preferences")
         try check(PairingStoreFactory.make() is FilePairingStore, "Refusing to use the Keychain")
+        clearPreferences() // An interrupted run leaves its own behind.
     }
+
+    /// macOS keeps preferences by program name, outside the temporary home folder.
+    static func clearPreferences() { UserDefaults.standard.removePersistentDomain(forName: "smsync-coordinator-tests") }
 
     @discardableResult
     static func phone(_ command: [String: Any]) async throws -> (requests: [String], live: Int, digest: String) {

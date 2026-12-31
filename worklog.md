@@ -528,3 +528,9 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Commit subject: `feat: give the Mac conversation list more room`
 - Rows are 64 points tall instead of 50, with 40-point avatars and text one point larger. The list starts 320 points wide instead of 290, so previews keep their length.
 - Validation: all seven Mac test scripts pass, and the list was inspected in off-screen renderings in light, dark, and the smallest window.
+
+## 2026-12-31 — Coordinator test recovers from an interrupted run
+
+- Commit subject: `test: clear leftover settings before the coordinator test`
+- A run cut off when the Mac went to sleep left its own preferences behind, so every later run failed waiting for the setup code. They are now cleared at the start and after a failure too.
+- Validation: the test failed twice with the leftover preferences in place, and passes with this change without removing them by hand.
