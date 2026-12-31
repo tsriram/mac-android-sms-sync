@@ -23,6 +23,6 @@ extension Array where Element == Conversation {
     /// Archives and previously paired phones are history, not something waiting to be read.
     func unread(from deviceID: String?) -> Int {
         guard let deviceID else { return 0 }
-        return reduce(0) { $0 + ($1.deviceID == deviceID ? $1.unreadCount : 0) }
+        return reduce(0) { $0 + ($1.unreadCount > 0 && $1.deviceID == deviceID ? $1.unreadCount : 0) } // The count is the cheaper test.
     }
 }

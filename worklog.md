@@ -509,3 +509,9 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Setup and help use the same colours, sizes, and accent as the reader. Fixed a long notice growing the window beyond its size.
 - Validation: all seven Mac test scripts pass. An isolated copy of the app was launched: its menus, shortcuts, windows, and Dock state were as intended. All screens were inspected in light and dark. Three repeated timings: switching conversations pauses 15–27 ms, 55 ms for the first; opening the window 117–130 ms.
 - Not checked: Increase Contrast on screen (off-screen rendering did not apply it), VoiceOver, macOS 13, and the menu bar menu's appearance.
+
+## 2026-12-30 — Cheaper unread count during a sync
+
+- Commit subject: `perf: count unread texts without parsing every conversation`
+- Profiling the installed app during its full check showed the menu commands recounting unread texts for every conversation. The count now looks at the phone's identity only for conversations with unread texts.
+- Validation: all seven Mac test scripts pass. The installed build (before this change) connected to the phone, finished its full check, and used no measurable processor time when idle.
