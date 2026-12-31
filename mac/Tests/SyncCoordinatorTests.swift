@@ -300,6 +300,22 @@ struct SyncCoordinatorTests {
         try await wait("the requested sync to finish") { live }
         try check(syncs(try await phone([:]).requests) == 3, "A requested sync must read everything")
         try check(try await database.searchMessages("edited 600", after: nil).hits.count == 1, "A full pass missed an old edit")
+        // Interrupted after one or two of its three pages, a pass reads only the rest, once.
+        try await wait("idle") { model.canSync && live }
+        try await phone(["delay": 0.5])
+        model.syncNow()
+        try await wait("the first page") { model.syncProgress > 0 }
+        try await phone(["stop": true])
+        try await wait("the interruption", 20) { if case .recovering = model.connectionState { return true }; return false }
+        try await phone(["delay": 0.0, "remove": [1001], "changed": true, "forget": true, "start": "phone"])
+        model.phonesDiscovered([])
+        model.phonesDiscovered([.init(name: "Fake phone", hostName: "127.0.0.1", port: port, fingerprint: fingerprint, serviceID: "test")])
+        try await wait("the rest", 10) { live && saved() == 502 }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let rest = try await phone(["forget": true]).requests.filter { $0.hasPrefix("/api/sync") }
+        try check((1...2).contains(rest.count) && !rest.contains { $0.contains("after=0&") || $0.hasSuffix("after=0") }, "An interrupted pass started over: \(rest)")
+        print("PASS: an interrupted pass continues without a second one")
+
         let now = Date()
         func due(_ age: TimeInterval?, _ connected: TimeInterval) -> Bool {
             SyncViewModel.fullPassDue(lastFull: age.map { now.addingTimeInterval(-$0) }, now: now, connectedFor: connected)
@@ -326,7 +342,7 @@ struct SyncCoordinatorTests {
         try await wait("the choice", 5) { !model.isRevokingAccess }
         model.forgetPhoneWithoutConfirmation()
         try await wait("forgetting") { model.pairedDeviceID == nil && model.pendingMaintenance == nil }
-        try check(try database.latestMessageCount() == 1002, "Forgetting a phone deleted messages")
+        try check(try database.latestMessageCount() == 1001, "Forgetting a phone deleted messages")
         try check(model.problem?.fix == .connect && model.problem?.isProblem == false, "Saved messages without a phone need a visible way to connect")
         print("PASS: a lost phone can be forgotten without deleting messages")
     }

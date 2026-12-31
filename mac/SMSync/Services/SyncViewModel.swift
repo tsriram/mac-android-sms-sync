@@ -48,7 +48,7 @@ class SyncViewModel: ObservableObject {
     private var candidateIndex = 0
     private var verifiedHistoryRevision: String?
     private var connectedSince: TimeInterval?
-    /// Set when the user asks, and after an interrupted pass, which can miss edits made in between.
+    /// Set when the user asks to read everything again.
     private var needsFullPass = false
     /// Which phone and country the saved conversations are grouped for. Survives a restart, like the messages.
     private static let groupingKey = "sync.verifiedGrouping"
@@ -712,8 +712,9 @@ class SyncViewModel: ObservableObject {
                 restoreSyncSummary()
                 guard connectionRevision == revision else { return }
                 showLiveState()
-                verifiedHistoryRevision = info.historyRevision
-                if checkpoint != nil { needsFullPass = true }
+                // A resumed pass can miss changes made during the break: the next check compares counts,
+                // and an edit waits for the scheduled pass.
+                verifiedHistoryRevision = checkpoint == nil ? info.historyRevision : nil
                 UserDefaults.standard.set(grouping(info.numberRegion), forKey: Self.groupingKey)
                 reconnectAttempt = 0
                 candidateIndex = 0

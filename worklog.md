@@ -577,3 +577,9 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Commit subject: `feat: keep copying progress on screen while paused`
 - Pausing during a copy replaced the bar and count with a general message. They now stay where they stopped, also after the app is closed or while the phone waits for the Mac, and continue from there.
 - Validation: a new unit test for the saved progress. On an emulator, a copy of 30 made-up texts was paused at 12, the app force-stopped and reopened, resumed to 15, and finished; pausing after that shows the ordinary message.
+
+## 2026-12-31 — One pass after a pause, not two
+
+- Commit subject: `perf: do not repeat a full pass that was interrupted`
+- After a pause or lost connection the Mac finished its pass and then ran a second complete one, so progress on the phone started again from zero. The next check now compares counts instead. An edit made to an already-read message during the break appears with the next scheduled pass, up to an hour later while connected.
+- Validation: the coordinator test interrupts a pass partway, deletes a message, and sees only the remaining pages. All seven Mac test scripts and a 50,000-message run with an interruption pass.

@@ -16,7 +16,7 @@ Reading older pages does not force a return to the latest page when another thre
 
 ## Sync traffic and recent messages
 
-`/api/info?light=1` avoids querying provider counts/latest date on updated Android. It returns an instance UUID plus an observer-change counter. After a successful check in the same connection, unchanged polls skip message import until the next full pass is due. A changed revision or a reconnect compares counts and the newest messages first; a mismatch, manual sync, or the schedule triggers a full reconciliation (see [sync protocol](SYNC_PROTOCOL.md)). Old phones without these optional fields retain the previous behavior. A resumed partial pass does not enable skipping until a fresh complete pass follows it.
+`/api/info?light=1` avoids querying provider counts/latest date on updated Android. It returns an instance UUID plus an observer-change counter. After a successful check in the same connection, unchanged polls skip message import until the next full pass is due. A changed revision or a reconnect compares counts and the newest messages first; a mismatch, manual sync, or the schedule triggers a full reconciliation (see [sync protocol](SYNC_PROTOCOL.md)). Old phones without these optional fields retain the previous behavior. After a resumed pass, skipping starts once a check has found equal counts.
 
 Before reconciliation, the optional authenticated `/api/recent` preview makes up to 200 recent-by-date messages readable while older ID ranges import. It uses the same writer/session validation, but performs only upserts: no interval deletion, no checkpoint advancement, and no completion timestamp. Preview failures do not block authoritative history loading except for authorization, cancellation, or storage errors.
 
