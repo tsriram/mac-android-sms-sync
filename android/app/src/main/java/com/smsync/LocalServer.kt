@@ -26,7 +26,9 @@ class LocalServer(
     private val conversationKey: (String) -> String? = { null },
     private val fingerprint: () -> String = TlsIdentity::fingerprint,
     private val approvingCodes: () -> Boolean = { false },
-    private val onPaired: () -> Unit = {}
+    private val onPaired: () -> Unit = {},
+    /** False once the user turned contact names off, whatever Android still allows. */
+    private val sharesContacts: () -> Boolean = { true }
 ) : NanoWSD(hostname, 8484) {
 
     companion object {
@@ -67,7 +69,8 @@ class LocalServer(
     private val handler by lazy { Handler(Looper.getMainLooper()) }
 
     @Volatile private var closed = false
-    val hasClients: Boolean get() = wsClients.isNotEmpty()
+    /** The paired Macs with a live connection. */
+    val connectedMacs: Set<String> get() = wsClients.mapNotNull { it.mac }.toSet()
     private val delivery = java.util.concurrent.ThreadPoolExecutor(1, 1, 0L,
         java.util.concurrent.TimeUnit.MILLISECONDS, java.util.concurrent.ArrayBlockingQueue<Runnable>(32),
         java.util.concurrent.ThreadFactory { task -> Thread(task, "smsync-delivery").apply { isDaemon = true } })
@@ -264,6 +267,8 @@ class LocalServer(
 
     private fun handleContacts(): NanoHTTPD.Response {
         val contactsArray = JSONArray()
+        // An empty list, unlike a refusal, makes the Mac forget the names it has.
+        if (!sharesContacts()) return jsonResponse(JSONObject().put("contacts", contactsArray).put("total", 0))
         // Contacts are optional, including revocation between the check and provider query.
         if (!hasContactsAccess()) return jsonResponse(JSONObject().put("error", "Allow Contacts access on your phone").put("code", "contacts_permission"), Response.Status.FORBIDDEN)
         val contacts = try { contactReader.getAllContacts() } catch (_: SecurityException) {
@@ -380,6 +385,7 @@ class LocalServer(
 
     inner class SmsWebSocket(handshake: IHTTPSession) : NanoWSD.WebSocket(handshake) {
         val authorization = handshake.headers["authorization"]
+        val mac = authManager.macId(authorization)
         private val owner = requests.current.get()
         fun abort() {
             wsClients.remove(this)

@@ -71,4 +71,13 @@ class AuthManagerTest {
         prefs.failWrites = true
         AuthManager(prefs).issue()
     }
+
+    @Test fun aConnectionIsMatchedToItsOwnMac() {
+        val auth = AuthManager(MemoryPreferences())
+        val air = auth.issue("Air"); val mini = auth.issue("mini")
+        assertEquals("Air", auth.pairedMacs().single { it.id == auth.macId("Bearer $air") }.name)
+        assertEquals("mini", auth.pairedMacs().single { it.id == auth.macId("Bearer $mini") }.name)
+        assertNull(auth.macId("Bearer " + "0".repeat(64)))
+        assertNull(auth.macId(null))
+    }
 }

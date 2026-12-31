@@ -58,6 +58,18 @@ class LocalServerAuthTest {
         verify(contacts).getAllContacts()
     }
 
+    @Test fun turningNamesOffSendsAnEmptyListWithoutReadingContacts() {
+        val token = auth.issue()
+        val server = LocalServer(sms, contacts, auth, {}, sharesContacts = { false })
+        val reply = json(server.serve(request("/api/contacts", token)))
+        assertEquals(0, reply.getJSONArray("contacts").length())
+        assertEquals(0, reply.getInt("total"))
+        verifyNoInteractions(contacts)
+        // Never allowed at all is different: the Mac keeps what it had.
+        val denied = LocalServer(sms, contacts, auth, {}, hasContactsAccess = { false })
+        assertEquals(NanoHTTPD.Response.Status.FORBIDDEN, denied.serve(request("/api/contacts", token)).status)
+    }
+
     private fun json(response: NanoHTTPD.Response): org.json.JSONObject {
         assertEquals(NanoHTTPD.Response.Status.OK, response.status)
         return org.json.JSONObject(response.data.bufferedReader().readText())

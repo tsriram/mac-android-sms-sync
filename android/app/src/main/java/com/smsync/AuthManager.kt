@@ -30,6 +30,11 @@ class AuthManager(private val prefs: SharedPreferences) {
         }.sortedByDescending { it.seenAt ?: it.pairedAt ?: 0 }
     }
 
+    /** Which paired Mac sent this header, as in [PairedMac.id]. */
+    fun macId(header: String?): String? = synchronized(lock) {
+        if (isAuthorized(header)) hash(header!!.substringAfter(' ')) else null
+    }
+
     /** For display only, so it is saved rarely and a lost write does not matter. */
     fun noteSeen(header: String?) = synchronized(lock) {
         if (!isAuthorized(header)) return@synchronized

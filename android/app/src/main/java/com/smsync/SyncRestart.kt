@@ -17,6 +17,8 @@ object SyncRestart {
     private const val WANTED = "sync_wanted"
     internal const val CHANNEL_ID = "smsync_attention_channel"
     private const val NOTIFICATION_ID = 2
+    /** Set when the user turns the alert off in the app. */
+    const val ALERTS_OFF = "alerts_off"
 
     private fun prefs(context: Context) = context.getSharedPreferences("smsync_prefs", Context.MODE_PRIVATE)
 
@@ -45,6 +47,7 @@ object SyncRestart {
     }
 
     fun showNotice(context: Context, @androidx.annotation.StringRes message: Int) {
+        if (prefs(context).getBoolean(ALERTS_OFF, false)) return
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL_ID,
             context.getString(R.string.stopped_channel), NotificationManager.IMPORTANCE_DEFAULT))

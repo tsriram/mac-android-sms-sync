@@ -33,6 +33,8 @@ class SmsSyncService : Service() {
         internal const val CHANNEL_ID = "smsync_service_channel"
         private const val NOTIFICATION_ID = 1
         private const val PREFS_NAME = "smsync_prefs"
+        /** Set when the user turns contact names off here, without taking away Android's permission. */
+        const val NAMES_OFF = "contact_names_off"
         const val ACTION_START = "com.smsync.action.START_SERVER"
         const val ACTION_STOP = "com.smsync.action.STOP_SERVER"
         const val ACTION_STATUS = "com.smsync.action.STATUS"
@@ -52,8 +54,10 @@ class SmsSyncService : Service() {
         @Volatile private var approvingUntil = 0L
         @Volatile var isRunning = false
             private set
-        @Volatile var isClientConnected = false
+        /** Paired Macs with a live connection, as in AuthManager.PairedMac.id. */
+        @Volatile var connectedMacs = emptySet<String>()
             private set
+        val isClientConnected: Boolean get() = connectedMacs.isNotEmpty()
         @Volatile private var liveServer: LocalServer? = null
 
         fun disconnectRemovedMacs() = worker.execute { liveServer?.closeRevokedClients() }
@@ -180,7 +184,7 @@ class SmsSyncService : Service() {
         currentAddress = address
         SmsSyncService.address = null
         val ticket = ++generation // Invalidates old requests and queued callbacks immediately.
-        isClientConnected = false
+        connectedMacs = emptySet()
         publish(if (address == null) State.NO_WIFI else State.STARTING)
         worker.execute {
             closeSession()
@@ -224,7 +228,8 @@ class SmsSyncService : Service() {
                 numberRegion = region,
                 conversationKey = { address -> ContactNumberAliases.conversationKey(address, region) },
                 approvingCodes = { android.os.SystemClock.elapsedRealtime() < approvingUntil },
-                onPaired = { connectionChanged(ticket) })
+                onPaired = { connectionChanged(ticket) },
+                sharesContacts = { !getSharedPreferences(PREFS_NAME, MODE_PRIVATE).getBoolean(NAMES_OFF, false) })
             val resources = Session(server)
             session = resources // Capture partial initialization for rollback.
             if (!isCurrent(ticket)) { closeSession(); return }
@@ -269,7 +274,7 @@ class SmsSyncService : Service() {
     private fun connectionChanged(ticket: Int) {
         main.post {
             if (isCurrent(ticket)) {
-                isClientConnected = session?.server?.hasClients == true
+                connectedMacs = session?.server?.connectedMacs.orEmpty()
                 address = currentAddress?.let { if (it.contains(':')) "[$it]" else it }
                 publish(if (isClientConnected) State.CONNECTED else State.WAITING)
             }
@@ -299,7 +304,7 @@ class SmsSyncService : Service() {
         isRunning = false
         address = null
         copyingUntil = 0
-        isClientConnected = false
+        connectedMacs = emptySet()
         networkCallback?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
         networkCallback = null
         main.removeCallbacksAndMessages(null)

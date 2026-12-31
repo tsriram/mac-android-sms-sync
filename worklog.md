@@ -534,3 +534,10 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Commit subject: `test: clear leftover settings before the coordinator test`
 - A run cut off when the Mac went to sleep left its own preferences behind, so every later run failed waiting for the setup code. They are now cleared at the start and after a failure too.
 - Validation: the test failed twice with the leftover preferences in place, and passes with this change without removing them by hand.
+
+## 2026-12-31 — Phone can turn contact names and alerts off
+
+- Commit subject: `feat: let the phone stop sharing names and tell connected Macs apart`
+- The phone knows which paired Macs are connected, not only whether any is.
+- With contact names off, it answers with an empty list without reading contacts, which the Mac already treats as "forget the names". A phone that never had contact access still refuses, and the Mac keeps what it had. The alert about stopped sync can be turned off too.
+- Validation: two new unit tests. On an emulator, a stand-in Mac received a contact, an empty list after turning names off, and the contact again after turning them on.
