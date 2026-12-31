@@ -84,8 +84,7 @@ choose a conversation and typing in search followed by the down arrow moves into
 results. Each row is announced as the name, unread count, latest text, and time.
 Message text is selectable and announced as sent or received. Unread is shown by a
 dot and bold text, not by colour alone. Command-plus and Command-minus change the
-message size from 11 to 22 points. Details open in a popover, so there is no custom
-animation to reduce. Colours have separate values for Increase Contrast.
+message size from 11 to 22 points. Colours have separate values for Increase Contrast.
 
 Acceptance pending: VoiceOver through both lists, setup, and Settings; Full Keyboard
 Access; Increase Contrast on a real screen; and macOS 13. Off-screen renderings in

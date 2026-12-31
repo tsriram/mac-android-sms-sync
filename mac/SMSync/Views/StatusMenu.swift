@@ -1,7 +1,7 @@
 import AppKit
 import Combine
 
-/// The menu bar menu: what needs attention, the latest code, what is new, then the commands.
+/// The menu bar menu: what needs attention, the latest code, then the commands.
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
     let menu = NSMenu()
@@ -35,8 +35,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         if database.storageError != nil || viewModel.maintenanceError != nil || viewModel.pendingRemoval != nil {
             add("SMSync needs your attention", detail: "Open SMSync to choose what to do.", symbol: "exclamationmark.triangle") { MainWindowController.shared.show() }
             menu.addItem(.separator())
-        } else if let problem = viewModel.problem {
-            add(problem.title, detail: "\(problem.fixTitle)", symbol: problem.isProblem ? "exclamationmark.triangle" : problem.fix == .resume ? "pause.circle" : "iphone") { [viewModel] in
+        } else if let problem = viewModel.problem, problem.fix != .resume {
+            add(problem.title, detail: "\(problem.fixTitle)", symbol: problem.isProblem ? "exclamationmark.triangle" : "iphone") { [viewModel] in
                 viewModel.fix(problem)
             }
             menu.addItem(.separator())
@@ -50,36 +50,23 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             item.setAccessibilityLabel("Copy code \(latest.code) from \(name(latest.conversation))")
             menu.addItem(.separator())
         }
-        let recent = conversations.lazy.filter { $0.id != latest?.conversation.id }.prefix(3)
-        for conversation in recent {
-            add(short(name(conversation), 30), detail: short(conversation.preview, 44), symbol: conversation.unreadCount > 0 ? "circle.fill" : nil, dot: true) { [viewModel] in
-                viewModel.leaveSetup()
-                viewModel.requestedConversation = conversation.id
-                MainWindowController.shared.show()
-            }.setAccessibilityLabel("\(name(conversation)), \(conversation.unreadCount > 0 ? "unread, " : "")\(conversation.preview)")
-        }
-        if !recent.isEmpty { menu.addItem(.separator()) }
-
         if phone == nil, database.conversations.isEmpty {
             add("Connect Phone…") { [viewModel] in viewModel.beginSetup(); MainWindowController.shared.show() }
         } else {
             add("Open SMSync") { MainWindowController.shared.show() }
         }
         if let phone {
-            if conversations.unread(from: phone) > 0 {
-                add("Mark All as Read") { [database] in Task { try? await database.markAllRead(deviceID: phone) } }
-            }
-            if viewModel.canPause {
-                add("Check for New Texts") { [viewModel] in viewModel.syncNow() }.isEnabled = viewModel.canSync
-                add("Pause") { [viewModel] in viewModel.pauseSync() }
-            } else if viewModel.problem?.fix != .resume {
-                add("Resume") { [viewModel] in viewModel.syncNow() }.isEnabled = viewModel.canSync
-            }
+            // Items are dimmed or renamed in place, so none of them jumps.
+            add("Mark All as Read") { [database] in Task { try? await database.markAllRead(deviceID: phone) } }
+                .isEnabled = conversations.unread(from: phone) > 0
+            let pauses = viewModel.canPause
+            add(pauses ? "Pause" : "Resume") { [viewModel] in if pauses { viewModel.pauseSync() } else { viewModel.syncNow() } }
+                .isEnabled = pauses || viewModel.canSync
         }
         menu.addItem(.separator())
         add("Settings…", key: ",") { SettingsWindow.shared.show() }
         add("Quit SMSync", key: "q") { NSApp.terminate(nil) }
-        if viewModel.problem == nil {
+        if viewModel.problem == nil || viewModel.problem?.fix == .resume {
             menu.addItem(.separator())
             add(viewModel.statusLine) {}.isEnabled = false
         }
@@ -88,16 +75,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private func name(_ conversation: Conversation) -> String {
         ContactResolver.shared.displayName(for: conversation.contactName, deviceID: conversation.deviceID)
     }
-    private func short(_ text: String, _ limit: Int) -> String {
-        let line = text.replacingOccurrences(of: "\n", with: " ")
-        return line.count > limit ? line.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…" : line
-    }
     private func ago(_ date: Date, _ now: Date) -> String {
         now.timeIntervalSince(date) < 60 ? "just now" : RelativeDateTimeFormatter().localizedString(for: date, relativeTo: now)
     }
 
     @discardableResult
-    private func add(_ title: String, detail: String? = nil, symbol: String? = nil, dot: Bool = false, large: Bool = false,
+    private func add(_ title: String, detail: String? = nil, symbol: String? = nil, large: Bool = false,
                      key: String = "", action: @escaping () -> Void) -> NSMenuItem {
         let item = ActionItem(title: title, key: key, action: action)
         if let detail {
@@ -107,14 +90,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 .font: NSFont.menuFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor]))
             item.attributedTitle = text
         }
-        if dot {
-            // Read conversations keep the same space, so names line up.
-            let image = NSImage(size: NSSize(width: 8, height: 8), flipped: false) { rect in
-                if symbol != nil { ReaderTheme.linkColor.setFill(); NSBezierPath(ovalIn: rect).fill() }
-                return true
-            }
-            item.image = image
-        } else if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
+        if let symbol { item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
         menu.addItem(item)
         return item
     }

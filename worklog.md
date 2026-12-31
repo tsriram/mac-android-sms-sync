@@ -515,3 +515,10 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Commit subject: `perf: count unread texts without parsing every conversation`
 - Profiling the installed app during its full check showed the menu commands recounting unread texts for every conversation. The count now looks at the phone's identity only for conversations with unread texts.
 - Validation: all seven Mac test scripts pass. The installed build (before this change) connected to the phone, finished its full check, and used no measurable processor time when idle.
+
+## 2026-12-30 — Simplify the menu bar menu and the reader toolbar
+
+- Commit subject: `feat: simplify the Mac menu and add Pause to Settings`
+- From trying the redesign: removed the details button and popover, and recent texts and Check for New Texts from the menu bar menu. Check for New Texts stays in the Phone menu. Copy Number stays on right-click in the conversation list.
+- Pause and Resume share one place in the menu bar menu, and Settings has the same button.
+- Validation: all seven Mac test scripts pass. The menu's items were checked connected and paused, and the changed screens were inspected in off-screen renderings.

@@ -35,7 +35,6 @@ final class ReaderState: ObservableObject {
             if query != oldValue { queryChanged(from: oldValue) }
         }
     }
-    @Published var showsDetails = false
     @Published var showsHelp = false
     @Published var failure: String?
 
@@ -79,7 +78,6 @@ final class ReaderState: ObservableObject {
             guard database.conversations.contains(where: { $0.id == hit.thread }) else { return }
             selection = item.id
             conversationID = hit.thread
-            showsDetails = false
             thread.open(hit.thread, at: hit)
         default: break
         }
@@ -90,7 +88,6 @@ final class ReaderState: ObservableObject {
         if selection != item { selection = item }
         guard conversationID != conversation || thread.placement.messageID != nil else { return }
         conversationID = conversation
-        showsDetails = false
         thread.open(conversation)
     }
 
@@ -171,7 +168,6 @@ final class ReaderState: ObservableObject {
         if conversationID != nil, database.isReady, conversation == nil {
             conversationID = nil
             selection = nil
-            showsDetails = false
             thread.open(nil)
         }
         rebuild()

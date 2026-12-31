@@ -25,16 +25,6 @@ struct MainWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(ReaderTheme.canvas)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button { reader.showsDetails.toggle() } label: { Label("Details", systemImage: "info.circle") }
-                        .disabled(conversation == nil)
-                        .help("Show details (⌘I)")
-                        .popover(isPresented: $reader.showsDetails, arrowEdge: .bottom) {
-                            if let conversation, let name { ConversationDetails(name: name, conversation: conversation) }
-                        }
-                }
-            }
         }
         .navigationTitle(name ?? "Messages")
         .navigationSubtitle(subtitle(conversation, name))

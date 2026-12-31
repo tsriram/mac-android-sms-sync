@@ -55,28 +55,3 @@ struct ThreadView: View {
             .padding(.horizontal, 20)
     }
 }
-
-/// Shown from the toolbar. Facts the conversation itself does not show.
-struct ConversationDetails: View {
-    let name: String
-    let conversation: Conversation
-
-    private var number: String { ContactResolver.shared.friendlyPhoneNumber(conversation.contactName) }
-    private var isNumber: Bool { !conversation.contactName.contains(where: \.isLetter) }
-
-    var body: some View {
-        VStack(spacing: 14) {
-            AvatarView(name: name).frame(width: 56, height: 56).accessibilityHidden(true)
-            VStack(spacing: 3) {
-                Text(name).font(.title3.weight(.semibold)).multilineTextAlignment(.center).textSelection(.enabled)
-                if number != name { Text(number).foregroundStyle(.secondary).textSelection(.enabled) }
-            }
-            if isNumber { Button("Copy Number") { MessageCell.copy(conversation.contactName) } }
-            Text("\(conversation.messageCount.formatted()) \(conversation.messageCount == 1 ? "message" : "messages") on this Mac.\nTo reply, use your phone.")
-                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(20)
-        .frame(width: 260)
-    }
-}

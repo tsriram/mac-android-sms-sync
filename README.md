@@ -97,11 +97,11 @@ notarization, installation, and updates remain pending; see
 
 ## Usage
 
-- **Menu bar icon**: The latest login code (click to copy), recent texts, and the phone’s status
+- **Menu bar icon**: The latest login code (click to copy), Pause or Resume, and the phone’s status
 - **Main window**: Choose Open SMSync. While a window is open, SMSync also has a Dock icon and menus
 - **Search**: Press Command-F to search people and saved messages together. The down arrow moves into the results
 - **Messages**: Right-click to copy a message, code, or link. Older messages load as you scroll up
-- **Shortcuts**: Shift-Command-C copies the latest code, Command-R checks for new texts, Command-I shows details, Command-[ and Command-] change conversation, Command-plus and Command-minus change text size
+- **Shortcuts**: Shift-Command-C copies the latest code, Command-R checks for new texts, Command-[ and Command-] change conversation, Command-plus and Command-minus change text size
 - **Settings**: One page for the phone, login, notifications, and deleting saved messages
 - **Updates**: While Android sync is enabled and both devices are connected, live change signals and periodic reconciliation keep the Mac’s SMS copy up to date. Delivery is not guaranteed to be immediate.
 

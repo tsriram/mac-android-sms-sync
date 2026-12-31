@@ -10,16 +10,19 @@ the menu bar only when the last one closes. The menu bar icon opens a native men
 Settings is one page in its own window (`SettingsWindow`), opened with Command-comma
 or from the menu bar icon. A SwiftUI Settings scene is not used because it cannot be
 opened from an AppKit menu on macOS 14 and newer. The page holds only lasting
-choices: the phone, open at login, the unread count, notifications, and deleting
-saved messages. Pause, checking for texts, help, and technical details are in the
+choices: the phone (with Pause and Remove), open at login, the unread count, notifications, and deleting
+saved messages. Checking for texts, help, and technical details are in the
 Phone and Help menus (`AppCommands`).
+
+The menu bar menu holds the latest code and the commands; messages are read in the
+window. Pause and Resume take turns in one place there.
 
 Notices that need an answer sit at the foot of the conversation list and at the top
 of the menu bar menu. Nothing is shown while the phone is connected and up to date.
 
 ## Explicit pause
 
-Pause in the Phone menu or the menu bar menu cancels existing connection/sync work through
+Pause in Settings, the Phone menu, or the menu bar menu cancels existing connection/sync work through
 the coordinator and records a persistent pause using the existing onboarding pause
 preference. Pairing and saved history are retained. Startup, network recovery, and
 storage retry respect that preference. Resume Sync / Sync Now and explicit phone

@@ -318,12 +318,6 @@ final class AvatarBadge: NSView {
     }
 }
 
-struct AvatarView: NSViewRepresentable {
-    let name: String
-    func makeNSView(context: Context) -> AvatarBadge { AvatarBadge() }
-    func updateNSView(_ view: AvatarBadge, context: Context) { view.name = name }
-}
-
 /// The system search field. The down arrow moves into the results.
 struct SidebarSearch: NSViewRepresentable {
     @ObservedObject var reader: ReaderState

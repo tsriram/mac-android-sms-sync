@@ -87,6 +87,10 @@ struct SettingsView: View {
                     }
                 }
                 Spacer()
+                Button(viewModel.canPause ? "Pause" : "Resume") {
+                    if viewModel.canPause { viewModel.pauseSync() } else { viewModel.syncNow() }
+                }
+                .disabled(!viewModel.canPause && !viewModel.canSync)
                 Button("Remove…") { unpairTarget = paired }.disabled(!viewModel.canUnpair)
                     .help("To use a different phone, remove this one first")
             }

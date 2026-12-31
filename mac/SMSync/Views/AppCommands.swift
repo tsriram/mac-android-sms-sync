@@ -33,8 +33,6 @@ struct AppCommands: Commands {
             Divider()
         }
         CommandMenu("Conversation") {
-            Button(reader.showsDetails ? "Hide Details" : "Show Details") { reader.showsDetails.toggle() }.keyboardShortcut("i")
-                .disabled(reader.conversationID == nil || !reading)
             Button("Go to Latest Message") { thread.jumpToLatest() }.keyboardShortcut(.downArrow)
                 .disabled(reader.conversationID == nil || !reading)
             Divider()
