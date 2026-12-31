@@ -8,6 +8,8 @@ struct SMSMessage: Identifiable, Sendable, Equatable {
     let type: Int
     let read: Bool
 
+    var sent: Date { Date(timeIntervalSince1970: Double(date) / 1000) }
+
     var isOutgoing: Bool {
         (2...6).contains(type)
     }
@@ -21,10 +23,5 @@ struct SMSMessage: Identifiable, Sendable, Equatable {
         case 5: return "Not sent"
         default: return "Received"
         }
-    }
-
-    var contactName: String? {
-        // Will be resolved by ContactResolver
-        nil
     }
 }

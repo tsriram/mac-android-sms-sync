@@ -72,7 +72,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Storage, security, and code detection
-        run: for test in codes auth file-pairing security database; do bash "test-$test.sh"; done
+        run: for test in codes auth file-pairing security database reader; do bash "test-$test.sh"; done
       - name: Sync
         if: ${{ !cancelled() }}
         run: bash test-coordinator.sh

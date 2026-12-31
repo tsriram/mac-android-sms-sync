@@ -489,3 +489,13 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - `mac/make-icons.sh` creates the Mac icon and Android's launcher, themed, and notification icons from one drawing, `AppMark.swift`. The Mac's menu bar and in-app mark use the same shapes. The smallest sizes have a larger robot.
 - The robot is our own drawing but resembles Google's Android robot. Check Google's brand rules before release.
 - Validation: all sizes and variants were drawn and inspected; both apps build and all checks pass.
+
+## 2026-12-30 — Rebuild the Mac reader with native lists
+
+- Commit subject: `feat: rebuild the Mac reader with native lists`
+- Completed TODO items M1 and M2. The conversation and message lists are `NSTableView`s inside the SwiftUI window. Rows are reused, and message heights are measured before drawing. Older and newer messages load while scrolling and keep the reading position. The page buttons, "updates" bar, per-message menu button, and details side panel are gone; message actions are on right-click and details are in a popover.
+- `ReaderState` holds the selection and search, and `ThreadModel` the loaded messages, so menu commands can use them later. Search shows names at once and messages after 40 ms instead of 300 ms, in the same rows as the conversation list.
+- Colours: system backgrounds and one green accent, with variants for dark and high contrast. Well-known number layouts (+1, +91) are grouped for reading; matching still uses the full number.
+- Longest pause with 24,943 generated messages, window off screen: switching conversations 63–85 ms before, 18–37 ms after; opening the window 206 ms before, about 100 ms after. The 16 ms goal for switching is not met.
+- Added `mac/test-reader.sh` (rows, paging, reading position, search, quick reselection, clearing) and run it in CI.
+- Validation: all seven Mac test scripts pass. Screens were inspected in light and dark from off-screen windows with generated messages. Not tested by hand yet: VoiceOver, macOS 13, and real scrolling with a trackpad.

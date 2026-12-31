@@ -731,7 +731,7 @@ class SMSDatabase: ObservableObject {
         var newer: MessageCursor? = nil
     }
 
-    func messagePage(thread: String, before: MessageCursor?, through: MessageCursor? = nil, following: Int = 0) async throws -> MessagePage {
+    func messagePage(thread: String, before: MessageCursor?, through: MessageCursor? = nil, following: Int = 0, limit: Int = 50) async throws -> MessagePage {
         guard isReady, let reader = threadContext else { throw StorageFailure(message: "Local history is unavailable.") }
         let generation = readGeneration
         let ticket = SyncSession()
@@ -763,12 +763,12 @@ class SMSDatabase: ObservableObject {
                     }
                     request.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: predicates)
                     request.sortDescriptors = [NSSortDescriptor(key: "date", ascending: false), NSSortDescriptor(key: "id", ascending: false)]
-                    request.fetchLimit = 51
+                    request.fetchLimit = limit + 1
                     request.returnsObjectsAsFaults = false
                     let rows = try reader.fetch(request)
                     try ticket.withActive {}
-                    let selected = Array(rows.prefix(50))
-                    let older = rows.count > 50 ? selected.last.map { MessageCursor(date: $0.date ?? .distantPast, id: $0.id) } : nil
+                    let selected = Array(rows.prefix(limit))
+                    let older = rows.count > limit ? selected.last.map { MessageCursor(date: $0.date ?? .distantPast, id: $0.id) } : nil
                     let messages = try selected.reversed().map { row -> SMSMessage in
                         let milliseconds = ((row.date?.timeIntervalSince1970 ?? 0) * 1000).rounded()
                         guard milliseconds.isFinite, (-62_135_596_800_000...253_402_300_799_999).contains(milliseconds) else {
@@ -795,7 +795,7 @@ class SMSDatabase: ObservableObject {
         let messageID: Int64
         let deviceID: String
     }
-    struct SearchHit: Identifiable {
+    struct SearchHit: Identifiable, Equatable {
         let id: String
         let thread: String
         let address: String

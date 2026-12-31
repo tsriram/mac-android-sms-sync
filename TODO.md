@@ -52,6 +52,15 @@ Work in order, one logical change per commit, with a `worklog.md` entry for each
 - [x] R4. Rewrite messages as what happened and what to do.
 - [ ] R5. Go through a clean install on a physical phone and Mac.
 
+## Mac design — a native window
+
+- [x] M1. Speed: native lists that reuse their rows, history that loads while scrolling, and search without a fixed wait.
+- [x] M2. Main window: system sidebar, title, and colours in light, dark, and high contrast; notices at the foot of the list.
+- [ ] M3. Settings on one page.
+- [ ] M4. Menu bar panel, menus, and keyboard shortcuts.
+- [ ] M5. Setup and help screens in the same style.
+- [ ] M6. Check every screen: light, dark, high contrast, keyboard only, VoiceOver, smallest and largest window, macOS 13.
+
 ## Phase 5 — Release
 
 - [ ] 23. Mac: Developer ID, hardened runtime, notarization, icon, installer, automatic updates.

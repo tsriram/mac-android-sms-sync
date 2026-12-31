@@ -25,7 +25,7 @@ final class MainWindowController {
                 SyncViewModel.shared.stopPairing() // The code must not stay valid out of sight.
             }
         candidate.isReleasedWhenClosed = false
-        candidate.contentMinSize = NSSize(width: 800, height: 540)
+        candidate.contentMinSize = NSSize(width: 680, height: 440)
         presentInitiallyIfReady()
     }
 
@@ -46,12 +46,12 @@ final class MainWindowController {
     func show() {
         initialPresentationDone = true
         if window == nil {
-            let created = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 920, height: 680),
+            let created = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 680),
                                    styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                    backing: .buffered, defer: false)
             created.title = "SMSync"
             created.isReleasedWhenClosed = false
-            created.contentMinSize = NSSize(width: 800, height: 540)
+            created.contentMinSize = NSSize(width: 680, height: 440)
             created.contentViewController = NSHostingController(rootView: ContentView().environmentObject(SyncViewModel.shared))
             created.center()
             register(created)
