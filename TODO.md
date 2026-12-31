@@ -56,10 +56,10 @@ Work in order, one logical change per commit, with a `worklog.md` entry for each
 
 - [x] M1. Speed: native lists that reuse their rows, history that loads while scrolling, and search without a fixed wait.
 - [x] M2. Main window: system sidebar, title, and colours in light, dark, and high contrast; notices at the foot of the list.
-- [ ] M3. Settings on one page.
-- [ ] M4. Menu bar panel, menus, and keyboard shortcuts.
-- [ ] M5. Setup and help screens in the same style.
-- [ ] M6. Check every screen: light, dark, high contrast, keyboard only, VoiceOver, smallest and largest window, macOS 13.
+- [x] M3. Settings on one page.
+- [x] M4. Menu bar panel, menus, and keyboard shortcuts.
+- [x] M5. Setup and help screens in the same style.
+- [ ] M6. Check every screen by hand: high contrast, keyboard only, VoiceOver, largest window, macOS 13. Light, dark, and the smallest window were checked in off-screen renderings.
 
 ## Phase 5 — Release
 

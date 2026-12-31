@@ -36,6 +36,7 @@ final class ReaderState: ObservableObject {
         }
     }
     @Published var showsDetails = false
+    @Published var showsHelp = false
     @Published var failure: String?
 
     let thread: ThreadModel
@@ -98,6 +99,16 @@ final class ReaderState: ObservableObject {
         guard !choices.isEmpty else { return }
         let index = choices.firstIndex { $0.id == selection }.map { $0 + step } ?? 0
         if choices.indices.contains(index) { choose(choices[index].id) }
+    }
+
+    func focusSearch() {
+        // The window may still be appearing.
+        DispatchQueue.main.async { [self] in searchField?.window?.makeFirstResponder(searchField) }
+    }
+
+    func showHelp() {
+        MainWindowController.shared.show()
+        showsHelp = true
     }
 
     func markRead(_ conversation: Conversation) {

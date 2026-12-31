@@ -77,119 +77,16 @@ TalkBack, screenshot, or instrumented checks have been run for this slice.
 
 Setup scrolls when space is short, reads the code one character at a time, and describes the QR code. Its white background does not change in dark mode. Checklist items announce Done or To do.
 
-Conversation details use no spring or slide transition when Reduce Motion is on.
-The details control exposes the contact and expanded/collapsed state. Details
-content scrolls vertically for long names or increased text. Settings now has
-minimum/ideal dimensions instead of one fixed size, and About uses the same grouped
-form style as other tabs.
+## Mac reader
 
-Acceptance pending: setup at the minimum window size, keyboard access to its
-help, VoiceOver over the code and checklist, settings resizing, details with
-long content, and Reduce Motion on/off. No rendered or assistive-technology checks
-were performed for this slice.
+The conversation and message lists are native tables. In the list, the arrow keys
+choose a conversation and typing in search followed by the down arrow moves into the
+results. Each row is announced as the name, unread count, latest text, and time.
+Message text is selectable and announced as sent or received. Unread is shown by a
+dot and bold text, not by colour alone. Command-plus and Command-minus change the
+message size from 11 to 22 points. Details open in a popover, so there is no custom
+animation to reduce. Colours have separate values for Increase Contrast.
 
-## Compact Mac conversation and sheet layouts
-
-Conversation details appear alongside messages when the reader has at least 780
-points of width. In narrower readers they overlay the trailing edge, leaving the
-message view mounted underneath. The covered reader is disabled and hidden from
-accessibility while details are open. A labeled Close button, Escape, the existing
-details toggle, and clicking the dimmed area dismiss details. Transitions continue
-to respect Reduce Motion. Changing layout does not intentionally reset pagination
-or the message view identity; text reflow can still affect the visible position.
-
-Older/Newer paging controls sit at the top of the scrollable message history and
-stack when space is insufficient. Jump to Latest appears while reading history or
-away from the latest message. Search result dates sit below their sender; result
-paging controls appear only when another page is available or a previous page can
-be revisited. Local-data sheets retain bounded flexible dimensions.
-
-Acceptance pending: minimum reader/window sizes, opening/closing details with
-keyboard and VoiceOver, focus after closing, resizing across the layout threshold,
-long contact names/counts, increased text size, light/dark appearance, and search/
-local-data sheet sizing. No rendered UI or assistive-technology checks were run.
-
-## Android setup text and request dates
-
-Setup connection labels, removal confirmations, pairing recovery notices, and
-operation feedback now use string resources. The retained activity worker stores
-resource IDs for notices instead of resolved text, so a recreated screen resolves
-them using its current resources. Cancel buttons use Android’s standard label.
-Only English app translations are provided so far; service status and notification
-copy still need resource extraction.
-
-The last Mac data request shows a complete local date and time using Android’s
-date formatter and the user’s 12/24-hour preference. This replaces abbreviated
-English relative times and month/day-only dates, includes the year, and avoids
-labeling a timestamp in the future as “Just now” after a clock change. The existing
-refresh resolves the format/timezone again; it does not change the stored instant.
-
-Acceptance pending: locale/timezone and 12/24-hour changes, retained pairing notices
-after recreation, old/future request timestamps, long translated text, and TalkBack
-reading of the date and recovery messages. No translations or runtime accessibility
-validation are claimed by this change.
-
-## Saved-message search polish
-
-Search uses native List selection: selecting a result opens it in the adjacent
-reader, with double-click and an Open Message accessibility action also available.
-Results are not automatically selected while typing. The shared query survives
-result navigation and scope changes. A labeled clear button restores input focus.
-Distinct initial, searching, no-match, storage-error, and retry states remain.
-
-Whitespace edits that leave the trimmed query unchanged retain results. New
-query/page/revision loads clear selection; opening is gated during loading and
-storage unavailability. Bounded results, debounce, and cancellation are retained.
-
-The redesign was compiled and inspected through synthetic SwiftUI content renders
-in light and dark appearances, including the 800-point minimum reader width,
-sidebar search, menu-bar content, onboarding, Phone & Sync, and Storage. These
-renders use temporary fixture services; they do not validate live sync, persisted
-data, native toolbar focus, clipboard interaction, or VoiceOver. Keyboard and
-assistive-technology acceptance remain pending.
-
-## Mac visual redesign
-
-The reader now uses a shared adaptive teal/neutral palette, rounded contact avatars,
-selected conversation cards, a dedicated contact header, and larger message cards.
-Verification codes have an inset copy control. The phone status card, menu bar,
-and setup introduction share the same visual language. Native list selection and
-message text selection are retained.
-
-Validation: the Mac app builds and packages successfully. Synthetic SwiftUI renders
-cover the reader in light/dark appearances, its 800-point minimum width, search,
-menu-bar content, and onboarding. These fixture renders do not exercise live sync,
-clipboard interaction, keyboard traversal, or VoiceOver.
-
-Native-window follow-up: reproduced title-bar overlap with empty history. The empty
-detail now accepts a zero minimum size, preventing its ideal size from forcing the
-entire split view beyond the window bounds. Verified the loading state with native
-window chrome at 920×680 and 800×592 using fixture services.
-
-## Compact reader and unified search
-
-The sidebar now starts with a single search field. Typing shows sender/name matches
-and saved-message matches in one native selectable list; clearing restores the
-conversation list. The previous Conversations/Messages scope controls are removed.
-Selecting a sender opens its thread; selecting a message preserves the search and
-uses the existing message-location navigation. Debounce, bounded message results,
-pagination, cancellation, and storage error handling remain.
-
-The sender identity and thread actions occupy the native toolbar. Phone status is
-a toolbar popover button, separate from conversation content. The large sidebar
-branding/count, duplicate sender header, and permanent reply reminder are removed;
-message counts and the reply explanation remain in conversation details.
-
-Native-window fixture renders cover minimum-width populated, unified-search,
-no-result, and unselected-thread states. Build/package and whitespace checks pass.
-Live phone sync, VoiceOver, and clipboard interactions were not tested in this pass.
-
-## Stable reader toolbar
-
-The persistent detail container owns all sender and action toolbar items, with
-explicit IDs. Switching a thread replaces only its reader content. Sender and
-phone labels have bounded widths; details/mark-read remain present and become
-disabled when unavailable. Details state and the owned mark-read task live at the
-window level. Native fixture checks verified identical item frames across four
-sender switches at 1000 points, and identical frames/overflow membership at the
-800-point minimum. Narrow-window overflow remains native macOS behavior.
+Acceptance pending: VoiceOver through both lists, setup, and Settings; Full Keyboard
+Access; Increase Contrast on a real screen; and macOS 13. Off-screen renderings in
+light and dark, at 1000 × 660 and the smallest window, were inspected on 2026-12-30.

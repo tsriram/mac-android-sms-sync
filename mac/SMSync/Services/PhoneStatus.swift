@@ -81,7 +81,21 @@ extension SyncViewModel {
             if repairCandidate != nil { pairAgain() } else { beginSetup() }
             MainWindowController.shared.show()
         case .resume, .retry: syncNow()
-        case .help: break // The view shows the checklist.
+        case .help: ReaderState.shared.showHelp()
         }
+    }
+
+    /// For a support request: no messages, names, or numbers.
+    var technicalDetails: String {
+        var lines = ["SMSync \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "development build")",
+                     "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)", "Status: \(statusLine)"]
+        if let phone = pairedPhone {
+            lines.append("Phone identity: \(phone.id)")
+            if let host = phone.lastKnownHost { lines.append("Phone address: \(host):\(phone.port)") }
+        }
+        lines.append("Messages: \(messagesSynced)")
+        lines.append("Last complete check: \(lastSyncDate.map { ISO8601DateFormatter().string(from: $0) } ?? "never")")
+        if pairingUsesFileStorage { lines.append("Test build: the connection is kept in a file.") }
+        return lines.joined(separator: "\n")
     }
 }

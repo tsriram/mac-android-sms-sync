@@ -7,7 +7,6 @@ final class MessageNotifications: NSObject, ObservableObject, UNUserNotification
     static let shared = MessageNotifications()
     struct Eligibility { let date: Date; let revision: UUID }
     @Published private(set) var enabled = UserDefaults.standard.bool(forKey: "notifications.enabled")
-    @Published private(set) var sound = UserDefaults.standard.bool(forKey: "notifications.sound")
     @Published private(set) var authorization: UNAuthorizationStatus = .notDetermined
     @Published private(set) var busy = false
     @Published private(set) var errorMessage: String?
@@ -73,11 +72,6 @@ final class MessageNotifications: NSObject, ObservableObject, UNUserNotification
         }
     }
 
-    func setSound(_ value: Bool) {
-        sound = value
-        UserDefaults.standard.set(value, forKey: "notifications.sound")
-    }
-
     func setOffersCode(_ value: Bool) {
         offersCode = value
         code = nil
@@ -118,7 +112,7 @@ final class MessageNotifications: NSObject, ObservableObject, UNUserNotification
                 let content = UNMutableNotificationContent()
                 content.title = "SMSync"
                 content.body = "New messages are saved on your Mac. Open SMSync to read them."
-                if sound { content.sound = .default }
+                content.sound = .default // System Settings has the switch.
                 if let code, code.expires > Date() { content.categoryIdentifier = Self.codeCategory }
                 // The notification payload contains no sender, address, body, code, count, or device identity.
                 try await center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))

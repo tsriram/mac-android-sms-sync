@@ -5,7 +5,6 @@ import Combine
 @MainActor
 final class MainWindowController {
     static let shared = MainWindowController()
-    var closePopover: (() -> Void)?
     private var window: NSWindow?
     private var closeObservation: AnyCancellable?
     private var appReady = false
@@ -23,9 +22,10 @@ final class MainWindowController {
         closeObservation = NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: candidate)
             .sink { _ in
                 SyncViewModel.shared.stopPairing() // The code must not stay valid out of sight.
+                MainWindowController.shared.windowClosed()
             }
         candidate.isReleasedWhenClosed = false
-        candidate.contentMinSize = NSSize(width: 680, height: 440)
+        candidate.contentMinSize = NSSize(width: 680, height: 500)
         presentInitiallyIfReady()
     }
 
@@ -38,8 +38,7 @@ final class MainWindowController {
         guard appReady, !initialPresentationDone, let window else { return }
         initialPresentationDone = true
         if SyncViewModel.shared.showSetup {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            present(window)
         } else { window.orderOut(nil) }
     }
 
@@ -51,16 +50,29 @@ final class MainWindowController {
                                    backing: .buffered, defer: false)
             created.title = "SMSync"
             created.isReleasedWhenClosed = false
-            created.contentMinSize = NSSize(width: 680, height: 440)
+            created.contentMinSize = NSSize(width: 680, height: 500)
             created.contentViewController = NSHostingController(rootView: ContentView().environmentObject(SyncViewModel.shared))
             created.center()
             register(created)
         }
         SyncViewModel.shared.setupShown()
-        window?.deminiaturize(nil)
-        window?.makeKeyAndOrderFront(nil)
+        if let window { present(window) }
+    }
+
+    /// With a window open, SMSync is an ordinary app with menus, a Dock icon, and a place in ⌘-Tab.
+    func present(_ window: NSWindow) {
+        NSApp.setActivationPolicy(.regular)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        closePopover?()
+    }
+
+    /// Without one, it is only in the menu bar.
+    func windowClosed() {
+        DispatchQueue.main.async { [self] in
+            let open = [window, SettingsWindow.shared.window].contains { $0.map { $0.isVisible || $0.isMiniaturized } ?? false }
+            if !open { NSApp.setActivationPolicy(.accessory) }
+        }
     }
 }
 

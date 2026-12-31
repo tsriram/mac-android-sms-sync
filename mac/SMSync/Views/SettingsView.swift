@@ -1,125 +1,154 @@
 import SwiftUI
-import Combine
+import UserNotifications
 
+/// One page. Everything here is a lasting choice; everyday actions are in the menus.
 struct SettingsView: View {
     @ObservedObject var viewModel: SyncViewModel
-
-    var body: some View {
-        TabView {
-            GeneralSettingsTab()
-                .tabItem { Label("General", systemImage: "gearshape") }
-
-            DeviceSettingsTab(viewModel: viewModel)
-                .tabItem { Label("Phone", systemImage: "iphone") }
-
-            NotificationSettingsTab()
-                .tabItem { Label("Notifications & Privacy", systemImage: "hand.raised") }
-
-            StorageSettingsTab(viewModel: viewModel)
-                .tabItem { Label("Storage", systemImage: "externaldrive") }
-
-            AboutTab()
-                .tabItem { Label("About", systemImage: "info.circle") }
-        }
-        .frame(minWidth: 620, idealWidth: 660, minHeight: 440, idealHeight: 520)
-        .tint(ReaderTheme.accent)
-        .background(SettingsWindowRegistration())
-        .onAppear {
-            MainWindowController.shared.closePopover?()
-            NSApp.activate(ignoringOtherApps: true)
-        }
-    }
-}
-
-struct GeneralSettingsTab: View {
+    @ObservedObject private var database = SMSDatabase.shared
+    @ObservedObject private var contacts = ContactResolver.shared
+    @ObservedObject private var login = LoginItemManager.shared
+    @ObservedObject private var notifications = MessageNotifications.shared
     @AppStorage("menuBarUnread") private var showsCount = true
-    @ObservedObject private var loginItem = LoginItemManager.shared
+    @State private var unpairTarget: SyncViewModel.PairedPhoneSummary?
+    @State private var deletion: Deletion?
 
-    private var status: String {
-        switch loginItem.state {
-        case .unregistered: return "Off. SMSync will not start automatically when you sign in."
-        case .enabled: return "Enabled in macOS Login Items."
-        case .approvalRequired: return "Approval required. Allow SMSync in System Settings → General → Login Items before it can start automatically."
-        case .notFound: return "macOS could not find this login item. Open the installed SMSync app and try again."
-        case .unavailable: return "Launch at login is available in the installed SMSync app."
-        case .unknown: return "macOS returned an unrecognized login-item status. Check Login Items in System Settings."
+    private struct Deletion: Identifiable {
+        /// Nil deletes everything, including archives and backups.
+        let device: String?
+        let name: String
+        let count: Int
+        var id: String { device ?? "everything" }
+    }
+
+    /// Every phone with something saved here.
+    private var saved: [Deletion] {
+        var counts: [String: Int] = [:]
+        for conversation in database.conversations { if let id = conversation.deviceID { counts[id, default: 0] += conversation.messageCount } }
+        let ids = contacts.deviceIDs.union(counts.keys).union(database.savedDeviceIDs).filter { $0.count == 64 && $0.allSatisfy(\.isHexDigit) }
+        return ids.sorted { ($0 == viewModel.pairedDeviceID ? 0 : 1, $0) < ($1 == viewModel.pairedDeviceID ? 0 : 1, $1) }.map {
+            Deletion(device: $0, name: $0 == viewModel.pairedDeviceID ? viewModel.phoneName : "An earlier phone (\($0.prefix(4)))", count: counts[$0] ?? 0)
         }
     }
 
     var body: some View {
         Form {
-            Section("Menu Bar") { Toggle("Show how many texts are unread", isOn: $showsCount) }
-            Section("Startup") {
-                Toggle("Launch SMSync at login", isOn: Binding(
-                    get: { loginItem.requested }, set: loginItem.setEnabled
-                ))
-                .disabled(loginItem.busy || !loginItem.isAppBundle || loginItem.state == .unknown)
-                Text("Starts SMSync when you sign in. Your saved sync pause is preserved.")
-                    .font(.caption).foregroundStyle(.secondary)
-                if loginItem.busy {
-                    ProgressView("Checking macOS login-item status…").controlSize(.small)
-                } else {
-                    Text(status).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Section { phone }
+            Section {
+                Toggle("Open at login", isOn: Binding(get: { login.requested }, set: login.setEnabled))
+                    .disabled(!login.isAppBundle || login.busy)
+                if login.state == .approvalRequired {
+                    advice("macOS needs you to allow this.", "Open Login Items…") { login.openSystemSettings() }
                 }
-                if let error = loginItem.errorMessage {
-                    Text(error).font(.callout).foregroundStyle(.red)
-                    Button("Dismiss Error") { loginItem.dismissError() }
-                }
-                if loginItem.isAppBundle {
-                    Button("Open Login Items Settings…") { loginItem.openSystemSettings() }
-                    Button("Refresh Status") { loginItem.refresh() }.disabled(loginItem.busy)
-                }
+                if let error = login.errorMessage { Text(error).font(.callout).foregroundStyle(.secondary) }
+                Toggle("Show unread count in the menu bar", isOn: $showsCount)
             }
+            Section {
+                Toggle(isOn: Binding(get: { notifications.enabled }, set: notifications.setEnabled)) {
+                    Text("Notify me about new texts")
+                    Text("Notifications never show the sender or the message.")
+                }
+                .disabled(!notifications.available || notifications.busy)
+                if notifications.enabled, notifications.authorization == .denied {
+                    advice("macOS is blocking notifications.", "Open Notification Settings…") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.smsync.mac") { NSWorkspace.shared.open(url) }
+                    }
+                }
+                if let error = notifications.errorMessage { Text(error).font(.callout).foregroundStyle(.secondary) }
+                Toggle("Add a Copy Code button to notifications", isOn: Binding(get: { notifications.offersCode }, set: notifications.setOffersCode))
+                    .disabled(!notifications.available || !notifications.enabled)
+            }
+            Section { messages }
         }
         .formStyle(.grouped)
-        .onAppear { loginItem.refresh() }
-    }
-}
-
-struct AboutTab: View {
-    var body: some View {
-        Form {
-            Section("About SMSync") {
-                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Development build")
-                Text("Read Android SMS and copy verification codes on your Mac over local Wi-Fi. Sending messages, MMS messages (including attachments), and RCS are not supported.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text("Messages sync directly from your paired phone and are saved on this Mac for offline reading. Links you open are handled by your browser; copied text is handled by the system clipboard.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        .scrollDisabled(true)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 480)
+        .tint(ReaderTheme.outgoing)
+        .onAppear { login.refresh(); notifications.refresh() }
+        .unpairConfirmation(viewModel: viewModel, target: $unpairTarget)
+        .alert(deletion.map { $0.device == nil ? "Delete all messages from this Mac?" : "Delete messages from \($0.name)?" } ?? "",
+               isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }), presenting: deletion) { target in
+            Button("Delete", role: .destructive) { viewModel.clearLocalHistory(deviceID: target.device) }
+            Button("Cancel", role: .cancel) {}
+        } message: { target in
+            Text((target.device == nil ? "This also deletes contact names, archived messages, and backups." : "This also deletes the contact names from that phone.")
+                 + " Your phone isn’t changed. SMSync pauses, so nothing downloads again until you choose Resume.")
         }
-        .formStyle(.grouped)
     }
-}
 
-/// SettingsLink activates the native Settings scene on macOS 14+. The responder
-/// action is retained only for the app's macOS 13 minimum deployment target.
-struct AppSettingsButton: View {
-    var body: some View {
-        if #available(macOS 14.0, *) {
-            SettingsLink { Label("Settings…", systemImage: "gearshape") }
+    @ViewBuilder private var phone: some View {
+        StorageStatusView(viewModel: viewModel)
+        if let paired = viewModel.pairedPhone {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(viewModel.statusLine)
+                    if let date = viewModel.lastSyncDate {
+                        Text("Last checked \(date.formatted(.relative(presentation: .named)))").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Button("Remove…") { unpairTarget = paired }.disabled(!viewModel.canUnpair)
+                    .help("To use a different phone, remove this one first")
+            }
         } else {
-            Button {
-                NSApp.activate(ignoringOtherApps: true)
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-            } label: { Label("Settings…", systemImage: "gearshape") }
+            HStack {
+                Text("No phone connected")
+                Spacer()
+                Button("Connect Phone…") { viewModel.beginSetup(); MainWindowController.shared.show() }.disabled(viewModel.maintenanceBlocked)
+            }
+        }
+    }
+
+    @ViewBuilder private var messages: some View {
+        let saved = saved, total = database.conversations.reduce(0) { $0 + $1.messageCount }
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Messages on this Mac")
+                Text(total == 1 ? "1 message" : "\(total.formatted()) messages").font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Group {
+                if saved.count > 1 {
+                    Menu("Delete") {
+                        ForEach(saved) { item in Button("From \(item.name)…") { deletion = item } }
+                        Divider()
+                        Button("Everything…") { deletion = Deletion(device: nil, name: "", count: total) }
+                    }.fixedSize()
+                } else { Button("Delete…") { deletion = Deletion(device: nil, name: "", count: total) } }
+            }
+            .disabled(!viewModel.canManageLocalData)
+        }
+        if let warning = viewModel.contactWarning { Text(warning).font(.callout).foregroundStyle(.secondary) }
+    }
+
+    private func advice(_ text: String, _ button: String, action: @escaping () -> Void) -> some View {
+        HStack {
+            Label(text, systemImage: "exclamationmark.triangle").font(.callout)
+            Spacer()
+            Button(button, action: action)
         }
     }
 }
 
-/// Also closes the popover when an already-created Settings window is reopened.
-private struct SettingsWindowRegistration: NSViewRepresentable {
-    final class Anchor: NSView {
-        private var keyObservation: AnyCancellable?
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            keyObservation = nil
-            guard let window else { return }
-            keyObservation = NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification, object: window)
-                .sink { _ in MainWindowController.shared.closePopover?() }
+private struct UnpairConfirmation: ViewModifier {
+    @ObservedObject var viewModel: SyncViewModel
+    @Binding var target: SyncViewModel.PairedPhoneSummary?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Remove \(target?.name ?? "this phone")?", isPresented: Binding(
+            get: { target != nil }, set: { if !$0 { target = nil } }
+        ), presenting: target) { phone in
+            Button("Remove and Keep Messages") { viewModel.unpair(expectedDeviceID: phone.id) }
+            Button("Remove and Delete Its Messages", role: .destructive) { viewModel.unpair(expectedDeviceID: phone.id, deleteLocalData: true) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("New texts stop coming to this Mac. Your phone needs to be on this Wi-Fi. Messages on the phone don’t change.")
         }
     }
-    func makeNSView(context: Context) -> Anchor { Anchor() }
-    func updateNSView(_ nsView: Anchor, context: Context) {}
+}
+
+extension View {
+    func unpairConfirmation(viewModel: SyncViewModel, target: Binding<SyncViewModel.PairedPhoneSummary?>) -> some View {
+        modifier(UnpairConfirmation(viewModel: viewModel, target: target))
+    }
 }

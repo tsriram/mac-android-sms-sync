@@ -11,13 +11,7 @@ struct SMSyncApp: App {
                 .environmentObject(SyncViewModel.shared)
         }
         .commands {
-            CommandGroup(replacing: .newItem) {
-                Button("Open SMSync") { MainWindowController.shared.show() }
-                    .keyboardShortcut("n", modifiers: .command)
-            }
-        }
-        Settings {
-            SettingsView(viewModel: SyncViewModel.shared)
+            AppCommands(viewModel: .shared, reader: .shared, thread: ReaderState.shared.thread)
         }
     }
 }
@@ -25,12 +19,12 @@ struct SMSyncApp: App {
 @MainActor
 class AppDelegate: NSObject, NSApplicationDelegate {
     var statusItem: NSStatusItem?
-    var popover = NSPopover()
-    var viewModel: SyncViewModel?
+    private let statusMenu = StatusMenu(viewModel: .shared)
     private var unread: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        NSWindow.allowsAutomaticWindowTabbing = false // One reader window, so no tab commands.
         _ = MessageNotifications.shared
         setupMenuBar()
         MainWindowController.shared.appDidLaunch()
@@ -41,19 +35,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationWillTerminate(_ notification: Notification) { SyncViewModel.shared.disconnect() }
+
     private func setupMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
 
         if let button = statusItem?.button {
             button.image = AppMark.menuBarImage()
-            button.action = #selector(togglePopover)
-            button.target = self
         }
-
-        viewModel = SyncViewModel.shared
-        // The coordinator starts only after storage and pending deletion recovery are ready.
-        popover.contentViewController = NSHostingController(rootView: MenuBarView(viewModel: viewModel!))
-        popover.behavior = .transient
+        statusItem?.menu = statusMenu.menu
         unread = SMSDatabase.shared.$conversations.combineLatest(
             UserDefaults.standard.publisher(for: \.menuBarUnread)).receive(on: RunLoop.main)
             .sink { [weak self] conversations, shown in
@@ -63,18 +54,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 button.imagePosition = count == 0 ? .imageOnly : .imageLeading
                 button.setAccessibilityLabel(count == 0 ? "SMSync" : "SMSync, \(count) unread")
             }
-        MainWindowController.shared.closePopover = { [weak self] in self?.popover.performClose(nil) }
-    }
-
-    @objc func togglePopover() {
-        guard let button = statusItem?.button else { return }
-
-        if popover.isShown {
-            popover.performClose(nil)
-        } else {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            NSApp.activate(ignoringOtherApps: true)
-        }
     }
 }
 

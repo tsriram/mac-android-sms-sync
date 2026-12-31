@@ -499,3 +499,13 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Longest pause with 24,943 generated messages, window off screen: switching conversations 63–85 ms before, 18–37 ms after; opening the window 206 ms before, about 100 ms after. The 16 ms goal for switching is not met.
 - Added `mac/test-reader.sh` (rows, paging, reading position, search, quick reselection, clearing) and run it in CI.
 - Validation: all seven Mac test scripts pass. Screens were inspected in light and dark from off-screen windows with generated messages. Not tested by hand yet: VoiceOver, macOS 13, and real scrolling with a trackpad.
+
+## 2026-12-30 — One-page Settings, a native menu, and shortcuts
+
+- Commit subject: `feat: one-page Settings, a native menu, and keyboard shortcuts on the Mac`
+- Completed TODO items M3–M5. Five settings tabs became one page. The menu bar panel became a native menu with the latest code first. Every action is in the menu bar with standard shortcuts, and ⌘N no longer opens the window.
+- SMSync now has a Dock icon, menus, and a place in ⌘-Tab while a window is open, and only the menu bar icon otherwise.
+- Removed the notification sound switch: notifications now ask for the default sound, which System Settings controls.
+- Setup and help use the same colours, sizes, and accent as the reader. Fixed a long notice growing the window beyond its size.
+- Validation: all seven Mac test scripts pass. An isolated copy of the app was launched: its menus, shortcuts, windows, and Dock state were as intended. All screens were inspected in light and dark. Three repeated timings: switching conversations pauses 15–27 ms, 55 ms for the first; opening the window 117–130 ms.
+- Not checked: Increase Contrast on screen (off-screen rendering did not apply it), VoiceOver, macOS 13, and the menu bar menu's appearance.

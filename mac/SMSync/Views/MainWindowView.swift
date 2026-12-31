@@ -13,8 +13,10 @@ struct MainWindowView: View {
             VStack(spacing: 0) {
                 SidebarSearch(reader: reader).padding(.horizontal, 10).padding(.bottom, 8)
                 SidebarList(reader: reader, pairedDeviceID: viewModel.pairedDeviceID)
+                SidebarNotice(viewModel: viewModel).layoutPriority(1)
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { SidebarNotice(viewModel: viewModel) }
+            // A long notice shortens the list instead of growing the window.
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
             .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 400)
         } detail: {
             Group {
@@ -115,22 +117,5 @@ struct SidebarNotice: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-struct PhoneMenuItems: View {
-    @ObservedObject var viewModel: SyncViewModel
-    @Binding var showsHelp: Bool
-    var body: some View {
-        if viewModel.pairedDeviceID == nil {
-            Button("Connect Phone…") { viewModel.beginSetup(); MainWindowController.shared.show() }
-        } else if viewModel.canPause {
-            Button("Check for New Texts") { viewModel.syncNow() }.disabled(!viewModel.canSync)
-            Button("Pause") { viewModel.pauseSync() }
-            Divider()
-            Button("Can’t Reach Your Phone?") { showsHelp = true }
-        } else {
-            Button("Resume") { viewModel.syncNow() }.disabled(!viewModel.canSync)
-        }
     }
 }

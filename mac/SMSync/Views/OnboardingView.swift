@@ -15,7 +15,8 @@ struct OnboardingView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 800, minHeight: 540)
+        .frame(minWidth: 680, minHeight: 440)
+        .navigationTitle("SMSync")
         .background(ReaderTheme.canvas)
         .tint(ReaderTheme.accent)
         .onAppear { viewModel.setupShown() }
@@ -31,9 +32,9 @@ private struct SetupCodeView: View {
 
     var body: some View {
         GeometryReader { space in ScrollView {
-            HStack(spacing: 56) {
+            HStack(spacing: 48) {
                 VStack(alignment: .leading, spacing: 24) {
-                    Text("Connect your Android phone").font(.system(size: 32, weight: .bold))
+                    Text("Connect your Android phone").font(.system(size: 26, weight: .semibold))
                         .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
                     step(1, "Open SMSync on your phone and allow access to your texts.")
                     step(2, "Point your phone at this code.")
@@ -51,14 +52,14 @@ private struct SetupCodeView: View {
                             }
                         Button(database.conversations.isEmpty ? "Later" : "Read Saved Messages") { viewModel.leaveSetup() }
                     }
-                    .buttonStyle(.link)
+                    .buttonStyle(.plain).foregroundStyle(ReaderTheme.accent)
                 }
-                .frame(maxWidth: 380, alignment: .leading)
+                .frame(maxWidth: 340, alignment: .leading)
                 VStack(spacing: 16) {
                     if let offer = viewModel.pairingOffer {
-                        QRCode(text: offer.qrText).frame(width: 220, height: 220).padding(26)
-                            .background(.white, in: RoundedRectangle(cornerRadius: 24))
-                            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(ReaderTheme.border, lineWidth: 0.5))
+                        QRCode(text: offer.qrText).frame(width: 200, height: 200).padding(20)
+                            .background(.white, in: RoundedRectangle(cornerRadius: 14))
+                            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ReaderTheme.border, lineWidth: 0.5))
                             .accessibilityLabel("Setup code. Scan it with SMSync on your phone, or type the code below.")
                         VStack(spacing: 4) {
                             Text("Can’t scan? Type this on your phone").font(.callout).foregroundStyle(.secondary)
@@ -66,7 +67,7 @@ private struct SetupCodeView: View {
                                 .accessibilityLabel(offer.code.map(String.init).joined(separator: " "))
                         }
                     } else {
-                        ProgressView().frame(width: 272, height: 272)
+                        ProgressView().frame(width: 240, height: 240)
                     }
                 }
             }
@@ -78,8 +79,8 @@ private struct SetupCodeView: View {
     private func step(_ number: Int, _ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 14) {
             Text("\(number)").font(.callout.bold()).foregroundStyle(ReaderTheme.accent)
-                .frame(width: 28, height: 28).background(ReaderTheme.accentWash, in: Circle())
-            Text(text).font(.title3).fixedSize(horizontal: false, vertical: true)
+                .frame(width: 24, height: 24).background(ReaderTheme.accentWash, in: Circle())
+            Text(text).font(.body).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }
@@ -120,7 +121,7 @@ private struct SetupFinishView: View {
     var body: some View {
         VStack(spacing: 28) {
             Text(viewModel.codesDelayed ? "Finish on your phone" : copied ? "You’re all set" : "Your phone is connected")
-                .font(.system(size: 32, weight: .bold)).accessibilityAddTraits(.isHeader)
+                .font(.system(size: 26, weight: .semibold)).accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 22) {
                 item(true, "Connected to \(viewModel.phoneName)", "Your phone and Mac find each other by themselves from now on.")
                 if viewModel.codesDelayed || askedForCodes {
@@ -133,12 +134,12 @@ private struct SetupFinishView: View {
                     }
                 }
             }
-            .padding(28)
-            .frame(width: 540, alignment: .leading)
-            .background(ReaderTheme.surface, in: RoundedRectangle(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(ReaderTheme.border, lineWidth: 0.5))
-            ProblemBanner(viewModel: viewModel).frame(width: 540).clipShape(RoundedRectangle(cornerRadius: 14))
-            Button { viewModel.leaveSetup() } label: { Text("Read My Messages").font(.headline).padding(.horizontal, 12).padding(.vertical, 5) }
+            .padding(20)
+            .frame(width: 480, alignment: .leading)
+            .background(ReaderTheme.surface, in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(ReaderTheme.border, lineWidth: 0.5))
+            ProblemBanner(viewModel: viewModel).frame(width: 480).clipShape(RoundedRectangle(cornerRadius: 14))
+            Button { viewModel.leaveSetup() } label: { Text("Read My Messages").padding(.horizontal, 8) }
                 .buttonStyle(.borderedProminent).tint(ReaderTheme.outgoing).controlSize(.large)
                 .keyboardShortcut(.defaultAction)
         }
@@ -166,7 +167,7 @@ private struct SetupFinishView: View {
 
     private func item<More: View>(_ done: Bool, _ title: String, _ detail: String, @ViewBuilder more: () -> More) -> some View {
         HStack(alignment: .top, spacing: 16) {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.system(size: 26))
+            Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.system(size: 20))
                 .foregroundStyle(ReaderTheme.accent).accessibilityLabel(done ? "Done" : "To do")
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.headline)

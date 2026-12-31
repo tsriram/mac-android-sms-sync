@@ -6,7 +6,6 @@ struct ProblemBanner: View {
     /// Puts the button below the text, for the narrow menu.
     var compact = false
     @State private var confirmRemove = false
-    @State private var showsHelp = false
     @AppStorage("codes.dismissedDevice") private var codesDismissedFor = ""
 
     var body: some View {
@@ -14,10 +13,7 @@ struct ProblemBanner: View {
             removalNotice(removal)
         } else if let problem = viewModel.problem {
             notice(problem.title, problem.detail, icon: problem.isProblem ? "exclamationmark.triangle" : problem.fix == .resume ? "pause.circle" : "iphone", warns: problem.isProblem) {
-                Button(problem.fixTitle) {
-                    if problem.fix == .help { showsHelp = true } else { viewModel.fix(problem) }
-                }
-                .popover(isPresented: $showsHelp) { PhoneHelpView(viewModel: viewModel) }
+                Button(problem.fixTitle) { viewModel.fix(problem) }
             }
         } else if viewModel.codesDelayed, !viewModel.showSetup, let phone = viewModel.pairedDeviceID, codesDismissedFor != phone {
             codesNotice(phone)
