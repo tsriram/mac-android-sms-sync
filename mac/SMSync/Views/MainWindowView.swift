@@ -17,7 +17,7 @@ struct MainWindowView: View {
             }
             // A long notice shortens the list instead of growing the window.
             .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .top)
-            .navigationSplitViewColumnWidth(min: 240, ideal: 290, max: 400)
+            .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 420)
         } detail: {
             Group {
                 if let conversation { ThreadView(reader: reader, model: reader.thread, conversation: conversation) }

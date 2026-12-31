@@ -522,3 +522,9 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - From trying the redesign: removed the details button and popover, and recent texts and Check for New Texts from the menu bar menu. Check for New Texts stays in the Phone menu. Copy Number stays on right-click in the conversation list.
 - Pause and Resume share one place in the menu bar menu, and Settings has the same button.
 - Validation: all seven Mac test scripts pass. The menu's items were checked connected and paused, and the changed screens were inspected in off-screen renderings.
+
+## 2026-12-31 — Roomier conversation list
+
+- Commit subject: `feat: give the Mac conversation list more room`
+- Rows are 64 points tall instead of 50, with 40-point avatars and text one point larger. The list starts 320 points wide instead of 290, so previews keep their length.
+- Validation: all seven Mac test scripts pass, and the list was inspected in off-screen renderings in light, dark, and the smallest window.

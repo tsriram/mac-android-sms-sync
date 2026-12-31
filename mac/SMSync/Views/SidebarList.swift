@@ -94,7 +94,7 @@ struct SidebarList: NSViewRepresentable {
         // MARK: Table
 
         func numberOfRows(in tableView: NSTableView) -> Int { items.count }
-        func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { items[row].isSelectable ? 50 : 28 }
+        func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { items[row].isSelectable ? 64 : 30 }
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { items[row].isSelectable }
         func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { SidebarRowView() }
 
@@ -217,7 +217,7 @@ final class SidebarCell: NSTableCellView {
 
     init() {
         super.init(frame: .zero)
-        time.font = .systemFont(ofSize: 11)
+        time.font = .systemFont(ofSize: 12)
         for label in [name, time, preview] { label.lineBreakMode = .byTruncatingTail; label.maximumNumberOfLines = 1 }
         archive.image = NSImage(systemSymbolName: "archivebox", accessibilityDescription: nil)
         archive.symbolConfiguration = .init(pointSize: 10, weight: .regular)
@@ -237,7 +237,7 @@ final class SidebarCell: NSTableCellView {
         content = updated
         shownTime = when
         name.stringValue = updated.name
-        name.font = .systemFont(ofSize: 13, weight: updated.unread > 0 ? .bold : .medium)
+        name.font = .systemFont(ofSize: 14, weight: updated.unread > 0 ? .bold : .medium)
         time.stringValue = when
         avatar.name = updated.name
         dot.isHidden = updated.unread == 0
@@ -259,9 +259,9 @@ final class SidebarCell: NSTableCellView {
         let line = content.preview.replacingOccurrences(of: "\n", with: " ")
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
-        let text = NSMutableAttributedString(string: line, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: quiet, .paragraphStyle: paragraph])
+        let text = NSMutableAttributedString(string: line, attributes: [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: quiet, .paragraphStyle: paragraph])
         if let match = content.match, let range = line.range(of: match, options: [.caseInsensitive, .diacriticInsensitive]) {
-            text.addAttributes([.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: selected ? NSColor.white : .labelColor],
+            text.addAttributes([.font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: selected ? NSColor.white : .labelColor],
                                range: NSRange(range, in: line))
         }
         preview.attributedStringValue = text
@@ -278,15 +278,15 @@ final class SidebarCell: NSTableCellView {
 
     override func layout() {
         super.layout()
-        let left: CGFloat = 50, right = bounds.width - 4
-        dot.frame = NSRect(x: 0, y: 21, width: 8, height: 8)
-        avatar.frame = NSRect(x: 12, y: 9, width: 32, height: 32)
+        let left: CGFloat = 64, right = bounds.width - 4
+        dot.frame = NSRect(x: 1, y: 28, width: 8, height: 8)
+        avatar.frame = NSRect(x: 14, y: 12, width: 40, height: 40)
         let timeWidth = ceil(time.intrinsicContentSize.width) + 4
-        time.frame = NSRect(x: right - timeWidth, y: 9, width: timeWidth, height: 14)
-        archive.frame = NSRect(x: time.frame.minX - 17, y: 9, width: 14, height: 14)
+        time.frame = NSRect(x: right - timeWidth, y: 13, width: timeWidth, height: 16)
+        archive.frame = NSRect(x: time.frame.minX - 17, y: 14, width: 14, height: 14)
         let nameEnd = (archive.isHidden ? time.frame.minX : archive.frame.minX) - 6
-        name.frame = NSRect(x: left, y: 7, width: max(0, nameEnd - left), height: 17)
-        preview.frame = NSRect(x: left, y: 25, width: max(0, right - left), height: 16)
+        name.frame = NSRect(x: left, y: 11, width: max(0, nameEnd - left), height: 19)
+        preview.frame = NSRect(x: left, y: 34, width: max(0, right - left), height: 18)
     }
 }
 
