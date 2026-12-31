@@ -46,6 +46,21 @@ class AuthManager(private val prefs: SharedPreferences) {
         prefs.edit().putString(PREF_MACS, details.put(id, mac.put("seenAt", now)).toString()).apply()
     }
 
+    /**
+     * Whether this Mac already holds a full copy, so another pass only checks it. Pairings from before
+     * this was recorded count as copied after a day. For display only.
+     */
+    fun hasCopy(id: String): Boolean = synchronized(lock) {
+        val mac = details().optJSONObject(id) ?: return@synchronized true
+        mac.optBoolean("copied") || System.currentTimeMillis() - mac.optLong("pairedAt") > 86_400_000L
+    }
+
+    fun noteCopied(id: String) = synchronized(lock) {
+        val details = details()
+        val mac = details.optJSONObject(id) ?: return@synchronized
+        if (!mac.optBoolean("copied")) prefs.edit().putString(PREF_MACS, details.put(id, mac.put("copied", true)).toString()).apply()
+    }
+
     fun revokeMac(id: String) = synchronized(lock) {
         val hashes = prefs.getStringSet(PREF_TOKEN_HASHES, emptySet())!!.toMutableSet()
         if (!hashes.remove(id)) return@synchronized

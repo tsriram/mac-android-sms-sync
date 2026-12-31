@@ -517,12 +517,14 @@ class MainActivity : AppCompatActivity() {
     private enum class Pause { NONE, PAUSE, RESUME }
 
     private class Status(@DrawableRes val icon: Int, val title: String, val body: String, @StringRes val fix: Int? = null,
-        val pause: Pause = Pause.PAUSE, val problem: Boolean = false, val action: () -> Unit = {})
+        val pause: Pause = Pause.PAUSE, val problem: Boolean = false, val copy: LocalServer.CopyProgress? = null, val action: () -> Unit = {})
 
     private fun status(): Status {
         val macs = work.pairings.value?.macs.orEmpty()
         val connected = macs.count { it.id in SmsSyncService.connectedMacs }
         val seen = lastSeen()
+        val copy = SmsSyncService.copying
+        val connectedTo = if (macs.size > 1) getString(R.string.home_connected_some, connected, macs.size) else getString(R.string.home_connected, macName())
         return when {
             !hasAccess(Manifest.permission.READ_SMS) -> Status(R.drawable.ic_alert, getString(R.string.home_no_access),
                 getString(R.string.home_no_access_detail), if (needsSettings(Manifest.permission.READ_SMS)) R.string.open_settings
@@ -537,9 +539,14 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.home_starting_detail))
             SmsSyncService.state == SmsSyncService.State.RETRYING -> Status(R.drawable.ic_alert, getString(R.string.home_retrying),
                 getString(R.string.home_retrying_detail), problem = true)
-            SmsSyncService.isCopying -> Status(R.drawable.ic_chat, getString(R.string.home_copying), getString(R.string.home_copying_detail))
+            copy != null && copy.first -> Status(R.drawable.ic_chat, getString(R.string.home_copying),
+                if (copy.total == 0) getString(R.string.home_copying_detail)
+                else getString(R.string.home_copying_count, number(copy.done), number(copy.total)), copy = copy)
+            copy != null -> Status(R.drawable.ic_check, if (SmsSyncService.isClientConnected) connectedTo else getString(R.string.home_checking),
+                if (copy.total == 0) getString(R.string.home_checking_detail)
+                else getString(R.string.home_checking_count, number(copy.done), number(copy.total)), copy = copy)
             SmsSyncService.isClientConnected -> Status(R.drawable.ic_check,
-                if (macs.size > 1) getString(R.string.home_connected_some, connected, macs.size) else getString(R.string.home_connected, macName()),
+                connectedTo,
                 if (seen == null) getString(R.string.home_new_texts) else getString(R.string.home_last_update, seen))
             else -> Status(R.drawable.ic_laptop, getString(R.string.home_waiting, if (macs.size > 1) getString(R.string.your_macs) else macName()),
                 if (seen == null) getString(R.string.home_waiting_detail) else getString(R.string.home_waiting_seen, seen))
@@ -581,6 +588,8 @@ class MainActivity : AppCompatActivity() {
             view.icon.backgroundTintList = ColorStateList.valueOf(color(if (now.problem) R.color.attention_wash else R.color.accent_wash))
             say(view.status, now.title)
             say(view.detail, now.body)
+            view.copied.isVisible = now.copy != null && now.copy.total > 0
+            now.copy?.let { view.copied.max = maxOf(1, it.total); view.copied.setProgressCompat(it.done, true) }
             view.fix.isVisible = now.fix != null
             now.fix?.let { view.fix.setText(it) }
             view.fix.setOnClickListener { now.action() }
@@ -782,6 +791,7 @@ class MainActivity : AppCompatActivity() {
     private fun codesDelayed() = work.pairings.value?.codesDelayed == true
     private fun bluetoothOn() = runCatching { getSystemService(BluetoothManager::class.java).adapter.isEnabled }.getOrDefault(true)
     private fun macName() = work.pairings.value?.macs?.firstOrNull()?.name ?: getString(R.string.your_mac)
+    private fun number(value: Int) = java.text.NumberFormat.getIntegerInstance().format(value)
     private fun lastSeen() = prefs.getLong("last_data_request_at", 0).takeIf { it > 0 }?.let(::ago)
     private fun countryName(code: String) = Locale.Builder().setRegion(code).build().displayCountry
     private fun ago(at: Long) = if (System.currentTimeMillis() - at < 60_000) getString(R.string.just_now)

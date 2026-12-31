@@ -50,7 +50,9 @@ class SmsSyncService : Service() {
         @Volatile var address: String? = null
             private set
         @Volatile private var copyingUntil = 0L
-        val isCopying: Boolean get() = android.os.SystemClock.elapsedRealtime() < copyingUntil
+        @Volatile private var copyProgress: LocalServer.CopyProgress? = null
+        /** Null unless a Mac asked for part of a long history in the last few seconds. */
+        val copying: LocalServer.CopyProgress? get() = copyProgress?.takeIf { android.os.SystemClock.elapsedRealtime() < copyingUntil }
         @Volatile private var approvingUntil = 0L
         @Volatile var isRunning = false
             private set
@@ -208,9 +210,10 @@ class SmsSyncService : Service() {
                 AuthManager(getSharedPreferences(PREFS_NAME, MODE_PRIVATE)),
                 onClientConnected = { connectionChanged(ticket) },
                 onClientDisconnected = { connectionChanged(ticket) },
-                onDataRequested = { more -> main.post {
+                onDataRequested = { progress -> main.post {
                     if (isCurrent(ticket)) {
-                        copyingUntil = if (more) android.os.SystemClock.elapsedRealtime() + 15_000 else 0
+                        copyProgress = progress
+                        copyingUntil = android.os.SystemClock.elapsedRealtime() + 15_000
                         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                             .putLong("last_data_request_at", System.currentTimeMillis()).apply()
                         publish(state)
@@ -303,7 +306,7 @@ class SmsSyncService : Service() {
         generation++
         isRunning = false
         address = null
-        copyingUntil = 0
+        copyProgress = null
         connectedMacs = emptySet()
         networkCallback?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
         networkCallback = null

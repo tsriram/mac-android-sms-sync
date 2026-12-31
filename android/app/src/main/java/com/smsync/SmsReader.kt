@@ -119,6 +119,11 @@ class SmsReader(private val contentResolver: ContentResolver) {
         return cursor?.use { it.count } ?: throw java.io.IOException("SMS provider unavailable")
     }
 
+    /** How many messages a pass has covered once it reaches [id]. */
+    fun countUpTo(id: Long): Int = contentResolver.query(Telephony.Sms.CONTENT_URI, arrayOf(Telephony.Sms._ID),
+        "${Telephony.Sms._ID} <= ? AND $NOT_DRAFT", arrayOf(id.toString()), null)
+        ?.use { it.count } ?: throw java.io.IOException("SMS provider unavailable")
+
     fun getLatestTimestamp(): Long {
         val uri = Telephony.Sms.CONTENT_URI
         val cursor: Cursor? = contentResolver.query(

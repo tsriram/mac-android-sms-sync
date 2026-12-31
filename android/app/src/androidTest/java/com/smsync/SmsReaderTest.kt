@@ -96,6 +96,7 @@ class SmsReaderTest {
             assertEquals((1..last).filter { it % 100 != 0L && it != 30_001L }, seen)
             assertEquals(count + 1, reader.recentMessages().maxOf { it.id })
         }
+        assertEquals(990, reader.countUpTo(1_000))
         assertEquals(49_500, reader.getTotalCount()) // One arrival and one deletion.
     }
 }

@@ -70,6 +70,35 @@ class LocalServerAuthTest {
         assertEquals(NanoHTTPD.Response.Status.FORBIDDEN, denied.serve(request("/api/contacts", token)).status)
     }
 
+    @Test fun aLongHistoryReportsHowFarItIs() {
+        val token = auth.issue()
+        val seen = mutableListOf<LocalServer.CopyProgress?>()
+        val server = LocalServer(sms, contacts, auth, {}, onDataRequested = { seen.add(it) })
+        fun rows(ids: LongRange) = ids.map { com.smsync.models.SmsMessage(it, "+15550100", "Hi", it, 1, true) }
+        `when`(sms.syncPage(0, null, 200)).thenReturn(SmsReader.SyncPage(rows(1L..2L), 5, 2, true))
+        `when`(sms.syncPage(2, 5, 200)).thenReturn(SmsReader.SyncPage(rows(3L..4L), 5, 4, true))
+        `when`(sms.syncPage(4, 5, 200)).thenReturn(SmsReader.SyncPage(rows(5L..5L), 5, 5, false))
+        `when`(sms.countUpTo(5)).thenReturn(5)
+        `when`(sms.countUpTo(2)).thenReturn(2)
+        fun ask(server: LocalServer, after: Long) = json(server.serve(request("/api/sync", token).also {
+            `when`(it.parameters).thenReturn(if (after == 0L) mutableMapOf("after" to listOf("0"))
+                else mutableMapOf("after" to listOf("$after"), "upper" to listOf("5")))
+        }))
+        // Asking twice for a page does not count it twice.
+        ask(server, 0); ask(server, 2); ask(server, 2); ask(server, 4)
+        assertEquals(listOf(LocalServer.CopyProgress(2, 5, true), LocalServer.CopyProgress(4, 5, true),
+            LocalServer.CopyProgress(4, 5, true), null), seen)
+        // The next pass only checks the copy, also when it resumes on a restarted phone.
+        seen.clear()
+        ask(LocalServer(sms, contacts, auth, {}, onDataRequested = { seen.add(it) }), 2)
+        assertEquals(listOf<LocalServer.CopyProgress?>(LocalServer.CopyProgress(4, 5, false)), seen)
+        // Messages are still sent when they cannot be counted.
+        `when`(sms.countUpTo(5)).thenThrow(RuntimeException("no count"))
+        seen.clear()
+        ask(LocalServer(sms, contacts, auth, {}, onDataRequested = { seen.add(it) }), 0)
+        assertEquals(listOf<LocalServer.CopyProgress?>(LocalServer.CopyProgress(2, 0, false)), seen)
+    }
+
     private fun json(response: NanoHTTPD.Response): org.json.JSONObject {
         assertEquals(NanoHTTPD.Response.Status.OK, response.status)
         return org.json.JSONObject(response.data.bufferedReader().readText())

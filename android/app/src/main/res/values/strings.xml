@@ -98,6 +98,11 @@
     <string name="home_new_texts">New texts arrive there by themselves.</string>
     <string name="home_copying">Copying your messages</string>
     <string name="home_copying_detail">This can take a few minutes the first time. You can already read your newest texts on your Mac.</string>
+    <!-- Such as "12,400 of 31,000". -->
+    <string name="home_copying_count">%1$s of %2$s. You can already read your newest texts on your Mac.</string>
+    <string name="home_checking">Checking your messages</string>
+    <string name="home_checking_detail">Checking older messages for changes. New texts still arrive.</string>
+    <string name="home_checking_count">Checked %1$s of %2$s older messages. New texts still arrive.</string>
     <string name="home_waiting">Waiting for %1$s</string>
     <string name="home_waiting_detail">Open SMSync on your Mac if it isn’t running. New texts catch up by themselves.</string>
     <string name="home_waiting_seen">Open SMSync on your Mac if it isn’t running. New texts catch up by themselves. Last update %1$s.</string>

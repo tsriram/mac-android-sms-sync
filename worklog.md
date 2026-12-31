@@ -555,3 +555,11 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Commit subject: `fix: tell people to open SMSync on the Mac while the phone waits`
 - The waiting message named only sleep and Wi-Fi, but on a real phone the cause was that the Mac app was not running. It now says to open it.
 - Validation: Android build, unit tests, and lint.
+
+## 2026-12-31 — Show how far copying is on the phone
+
+- Commit subject: `feat: show copying progress on the phone`
+- The phone said "Copying your messages" for minutes, without a count, each time a Mac reconnected and rechecked its whole history. It now shows a bar with the number of messages sent. After the first full copy the pass is called a check, and the title stays "Connected to" that Mac.
+- Pairings from before this change count as copied after a day. Failing to count messages never stops them from being sent.
+- Validation: a new unit test covers paging, repeated pages, resuming, and a failed count; a device test covers the count query. A slow first copy and a later check of 30 made-up texts were watched on an emulator in light and dark.
+- Remaining: the full recheck on every reconnect is unchanged, so it still takes as long.

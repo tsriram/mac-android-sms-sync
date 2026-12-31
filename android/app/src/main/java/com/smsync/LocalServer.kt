@@ -14,8 +14,8 @@ class LocalServer(
     private val authManager: AuthManager,
     private val onClientConnected: () -> Unit,
     private val onClientDisconnected: () -> Unit = {},
-    /** Called with true while a long history is still being copied. */
-    private val onDataRequested: (Boolean) -> Unit = {},
+    /** Called with how far a long history pass is, or null when nothing is left to send. */
+    private val onDataRequested: (CopyProgress?) -> Unit = {},
     hostname: String? = null,
     private val isAvailable: () -> Boolean = { true },
     private val hasContactsAccess: () -> Boolean = { true },
@@ -35,6 +35,35 @@ class LocalServer(
         /** The only request body the phone accepts. */
         internal const val PAIR_BODY = 141
         private val PAIR_FORM = Regex("nonce=([0-9a-f]{64})&proof=([0-9a-f]{64})")
+    }
+
+    /** [total] is 0 when the phone could not count its messages. [first] is false when the Mac only checks its copy. */
+    data class CopyProgress(val done: Int, val total: Int, val first: Boolean)
+
+    /** One Mac's walk through the history: [before] messages precede the page after [after]. */
+    private class Pass(val upper: Long, val total: Int, val first: Boolean, val after: Long, val before: Int, val next: Long, val done: Int)
+    private val passes = java.util.concurrent.ConcurrentHashMap<String, Pass>()
+
+    /** Never fails a page: progress is only for the screen. */
+    private fun progress(mac: String?, after: Long, upper: Long, next: Long, sent: Int, more: Boolean): CopyProgress? {
+        if (mac == null) return null
+        val last = passes[mac]?.takeIf { it.upper == upper }
+        if (!more) {
+            passes.remove(mac)
+            // A single page above 0 may only recheck recent messages, so it proves nothing about the rest.
+            if (after == 0L || last?.next == after) authManager.noteCopied(mac)
+            return null
+        }
+        val before = when {
+            after == 0L -> 0
+            last?.next == after -> last.done
+            last?.after == after -> last.before // The Mac asked for the same page again.
+            else -> runCatching { smsReader.countUpTo(after) }.getOrDefault(0) // Resumed after an interruption.
+        }
+        val total = last?.total ?: runCatching { smsReader.countUpTo(upper) }.getOrDefault(0)
+        val pass = Pass(upper, total, last?.first ?: !authManager.hasCopy(mac), after, before, next, before + sent)
+        passes[mac] = pass
+        return CopyProgress(pass.done, if (total == 0) 0 else maxOf(total, pass.done), pass.first)
     }
 
     private val historyEpoch = java.util.UUID.randomUUID().toString()
@@ -168,7 +197,7 @@ class LocalServer(
         return when (uri) {
             "/api/info" -> handleInfo(params["light"] == "1")
             "/api/recent" -> handleRecent()
-            "/api/sync" -> handleSync(params)
+            "/api/sync" -> handleSync(params, authManager.macId(session.headers["authorization"]))
             "/api/sms" -> handleSms(params)
             "/api/contacts" -> handleContacts()
             else -> super.serve(session) // Authenticate before the WebSocket upgrade.
@@ -222,7 +251,7 @@ class LocalServer(
             .put("proof", answer.proof).put("deviceName", android.os.Build.MODEL))
     }
 
-    private fun handleSync(params: Map<String, String>): NanoHTTPD.Response {
+    private fun handleSync(params: Map<String, String>, mac: String?): NanoHTTPD.Response {
         val after = params["after"]?.toLongOrNull()
         val upper = params["upper"]?.toLongOrNull()
         val limit = params["limit"]?.toIntOrNull() ?: 200
@@ -238,11 +267,12 @@ class LocalServer(
             // rows are requested next, so nothing is skipped or treated as deleted.
             val cut = rows.size < page.messages.size
             if (cut && rows.isEmpty()) throw ProtocolLimits.Exceeded()
+            val next = if (cut) rows.last().getLong("id") else page.next
             jsonResponse(JSONObject().apply {
                 put("protocol", 2); put("after", after); put("upper", page.upper)
-                put("next", if (cut) rows.last().getLong("id") else page.next)
+                put("next", next)
                 put("hasMore", cut || page.hasMore); put("messages", JSONArray(rows))
-            }).also { onDataRequested(cut || page.hasMore) }
+            }).also { onDataRequested(progress(mac, after, page.upper, next, rows.size, cut || page.hasMore)) }
         } catch (error: ProtocolLimits.Exceeded) { throw error
         } catch (_: IOException) {
             jsonResponse(JSONObject().put("error", "SMS provider unavailable; retry sync"), Response.Status.SERVICE_UNAVAILABLE)
@@ -261,7 +291,7 @@ class LocalServer(
             put("total", smsReader.getTotalCount())
             put("hasMore", offset + limit < smsReader.getTotalCount())
         }
-        onDataRequested(false)
+        onDataRequested(null)
         return jsonResponse(json)
     }
 
@@ -285,7 +315,7 @@ class LocalServer(
             if (contactBytes > ProtocolLimits.RESPONSE_BYTES) break // Keep the names that fit.
             contactsArray.put(value)
         }
-        onDataRequested(false)
+        onDataRequested(null)
         return jsonResponse(JSONObject().apply {
             put("contacts", contactsArray)
             put("total", contactsArray.length())

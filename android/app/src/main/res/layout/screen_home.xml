@@ -24,6 +24,10 @@
                     <TextView android:id="@+id/detail" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:textColor="@color/text_secondary" android:textSize="15sp" />
                 </LinearLayout>
             </LinearLayout>
+            <!-- The text above says the same in numbers. -->
+            <com.google.android.material.progressindicator.LinearProgressIndicator android:id="@+id/copied" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="14dp" android:importantForAccessibility="no" android:visibility="gone"
+                app:indicatorColor="@color/accent" app:trackColor="@color/fill" app:trackCornerRadius="2dp" app:trackThickness="4dp" />
             <!-- Pause and Resume share the first place; large text moves the second button below. -->
             <androidx.constraintlayout.widget.ConstraintLayout android:id="@+id/actions" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="14dp">
                 <Button android:id="@+id/pause" style="@style/Button.Small" android:text="@string/pause" />
