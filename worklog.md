@@ -583,3 +583,9 @@ Each fix commit includes an entry here, together with any corresponding `TODO.md
 - Commit subject: `perf: do not repeat a full pass that was interrupted`
 - After a pause or lost connection the Mac finished its pass and then ran a second complete one, so progress on the phone started again from zero. The next check now compares counts instead. An edit made to an already-read message during the break appears with the next scheduled pass, up to an hour later while connected.
 - Validation: the coordinator test interrupts a pass partway, deletes a message, and sees only the remaining pages. All seven Mac test scripts and a 50,000-message run with an interruption pass.
+
+## 2026-12-31 — A requested sync is always visible
+
+- Commit subject: `fix: give a requested sync its own pass`
+- Since the quicker reconnect check, a sync requested while a routine check was running could be carried out by that check, which shows no progress. The request looked ignored although everything was read. It now always gets its own pass. GitHub's Mac tests caught this, as an occasional timeout.
+- Validation: the coordinator test failed in one of three runs before the change and passes six times in a row after it. The fake phone now answers slowly in that step, so a fast sync cannot be missed by the test itself.

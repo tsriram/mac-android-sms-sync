@@ -602,6 +602,8 @@ class SyncViewModel: ObservableObject {
         // Routine checks keep the settled status on screen; only a first or requested sync shows progress.
         let quiet = connectionState.isLive && !syncRequested
         syncRequested = false
+        // A request made while this check runs belongs to the next one, which shows progress.
+        let fullPass = needsFullPass
         if !quiet { connectionState = .connecting; isSyncInProgress = true }
         if pendingRemoval != nil { pendingRemoval = nil }
         if syncProgress != 0 { syncProgress = 0 }
@@ -639,7 +641,7 @@ class SyncViewModel: ObservableObject {
                 let lastFull = try database.syncSummary(deviceID: identity).completedAt
                 // A complete copy only needs its changes until the next scheduled full pass, also after
                 // the phone was away or this app was closed.
-                let verified = checkpoint == nil && info.historyRevision != nil && !needsFullPass
+                let verified = checkpoint == nil && info.historyRevision != nil && !fullPass
                     && UserDefaults.standard.string(forKey: Self.groupingKey) == grouping(info.numberRegion)
                     && !Self.fullPassDue(lastFull: lastFull, now: Date(), connectedFor: uptime - since)
                 if verified, info.historyRevision == verifiedHistoryRevision {
@@ -679,7 +681,7 @@ class SyncViewModel: ObservableObject {
                     try Task.checkCancellation()
                     guard connectionRevision == revision else { return }
                 }
-                needsFullPass = false // Asking again from here on repeats the pass.
+                if fullPass { needsFullPass = false }
                 var after = checkpoint?.after ?? 0
                 var upper = checkpoint?.upper
                 while true {

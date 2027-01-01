@@ -295,6 +295,7 @@ struct SyncCoordinatorTests {
         let caughtUp = try await phone(["forget": true]).requests
         try check(syncs(caughtUp) == 1, "Catching up needs one page, not \(syncs(caughtUp))")
         try await wait("idle") { model.canSync && live }
+        try await phone(["delay": 0.2]) // Otherwise it can finish before this test looks.
         model.syncNow()
         try await wait("the requested sync") { model.isSyncInProgress }
         try await wait("the requested sync to finish") { live }
